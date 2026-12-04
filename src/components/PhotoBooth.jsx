@@ -879,7 +879,17 @@ const PhotoBooth = () => {
                 /* Compact 1-row action buttons when media already exists */
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', marginBottom: '12px' }}>
                   <button
-                    onClick={() => setStep('photo_mode')}
+                    onClick={() => {
+                      if (photos.length > 0 || boothPhotos.length > 0) {
+                        setPhotos([]);
+                        setBoothPhotos([]);
+                        setStripResult((prev) => {
+                          if (prev?.previewUrl) URL.revokeObjectURL(prev.previewUrl);
+                          return null;
+                        });
+                      }
+                      setStep('photo_mode');
+                    }}
                     style={{
                       display: 'flex',
                       alignItems: 'center',
@@ -895,7 +905,11 @@ const PhotoBooth = () => {
                       cursor: 'pointer'
                     }}
                   >
-                    <Camera size={16} /> ถ่ายภาพเพิ่ม
+                    {photos.length > 0 || boothPhotos.length > 0 ? (
+                      <><RefreshCw size={15} /> ถ่ายใหม่</>
+                    ) : (
+                      <><Camera size={16} /> ถ่ายภาพ</>
+                    )}
                   </button>
                   <button
                     onClick={() => setStep('audio')}
