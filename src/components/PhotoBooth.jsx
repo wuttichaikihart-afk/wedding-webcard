@@ -139,17 +139,63 @@ const PhotoBooth = () => {
     window.open(url, '_blank', 'width=600,height=500');
   };
 
-  const handleDownloadAll = () => {
-    photos.forEach((p, idx) => {
+  // Detect iPhone / iPad (including iPadOS 13+ reporting MacIntel with touch)
+  const isIOS = typeof navigator !== 'undefined' && (
+    /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+  );
+
+  // Save image(s): on iOS use Share Sheet with `files` only so "Save Image(s)" goes straight to Photos/Gallery
+  const saveImagesToDevice = async (items) => {
+    if (!items || items.length === 0) return;
+
+    if (isIOS && navigator.share) {
+      try {
+        const files = items
+          .filter((item) => item?.blob)
+          .map((item) => new File([item.blob], item.filename, { type: item.blob.type || 'image/jpeg' }));
+
+        if (files.length > 0 && (!navigator.canShare || navigator.canShare({ files }))) {
+          await navigator.share({ files });
+          return;
+        }
+      } catch (err) {
+        if (err?.name === 'AbortError') return;
+        console.warn('iOS save-to-gallery fallback:', err);
+      }
+    }
+
+    items.forEach((item, idx) => {
+      if (!item?.previewUrl) return;
       setTimeout(() => {
         const link = document.createElement('a');
-        link.href = p.preview;
-        link.download = `Taii_Toey_Wedding_${idx + 1}.jpg`;
+        link.href = item.previewUrl;
+        link.download = item.filename;
         document.body.appendChild(link);
         link.click();
         document.body.removeChild(link);
       }, idx * 350);
     });
+  };
+
+  const handleDownloadAll = () => {
+    saveImagesToDevice(
+      photos.map((p, idx) => ({
+        blob: p.blob,
+        previewUrl: p.preview,
+        filename: `Taii_Toey_Wedding_${idx + 1}.jpg`
+      }))
+    );
+  };
+
+  const handleDownloadSinglePhoto = (photoItem, idx) => {
+    saveImagesToDevice([
+      {
+        blob: photoItem.blob,
+        previewUrl: photoItem.preview,
+        filename: `Taii_Toey_Wedding_${idx + 1}.jpg`
+      }
+    ]);
   };
 
   // ---- CAMERA LOGIC ----
@@ -441,12 +487,13 @@ const PhotoBooth = () => {
 
   const handleDownloadStrip = () => {
     if (!stripResult?.previewUrl) return;
-    const link = document.createElement('a');
-    link.href = stripResult.previewUrl;
-    link.download = `Taii_Toey_PhotoStrip_3x1.jpg`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+    saveImagesToDevice([
+      {
+        blob: stripResult.blob,
+        previewUrl: stripResult.previewUrl,
+        filename: `Taii_Toey_PhotoStrip_3x1.jpg`
+      }
+    ]);
   };
 
   const handleShareStrip = async () => {
@@ -1040,6 +1087,11 @@ const PhotoBooth = () => {
                                 >
                                   <Share2 size={14} /> แชร์ภาพ 3×1
                                 </button>
+                                {isIOS && (
+                                  <div style={{ fontSize: '0.66rem', color: '#9c7b82', lineHeight: '1.35', textAlign: 'center' }}>
+                                    💡 iPhone: กดบันทึกแล้วเลือก <strong>“บันทึกภาพ”</strong> เพื่อลงแกลเลอรี่
+                                  </div>
+                                )}
                               </div>
                             </div>
                           )}
@@ -1844,19 +1896,20 @@ const PhotoBooth = () => {
                       </div>
 
                       {/* Primary Button: บันทึกรูป */}
-                      <a 
-                        href={p.preview} 
-                        download={`Taii_Toey_Wedding_${idx + 1}.jpg`}
+                      <button
+                        type="button"
+                        onClick={() => handleDownloadSinglePhoto(p, idx)}
                         style={{ 
                           width: '100%', 
                           boxSizing: 'border-box',
                           padding: '9px 0', 
                           background: 'linear-gradient(135deg, #e8a8b8 0%, #c46d82 100%)', 
                           color: '#fff', 
-                          textDecoration: 'none', 
+                          border: 'none',
                           borderRadius: '10px', 
                           fontSize: '0.8rem', 
                           fontWeight: '600', 
+                          cursor: 'pointer',
                           display: 'flex', 
                           alignItems: 'center', 
                           justifyContent: 'center', 
@@ -1867,7 +1920,7 @@ const PhotoBooth = () => {
                       >
                         <Download size={14} />
                         <span>บันทึกรูป</span>
-                      </a>
+                      </button>
 
                       {/* Social Share Icons Row (IG / LINE / FB) */}
                       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '5px', width: '100%', boxSizing: 'border-box' }}>
