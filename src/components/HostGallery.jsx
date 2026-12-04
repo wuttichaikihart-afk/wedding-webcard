@@ -202,21 +202,35 @@ const HostGallery = () => {
                   </div>
                 )}
 
-                {/* Render Audio */}
-                {memo.audio_url && (
-                  <div style={{ 
-                    backgroundColor: '#f1f5f9', 
-                    borderRadius: '10px', 
-                    padding: '15px',
-                    border: '1px solid #e2e8f0'
-                  }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '10px', color: '#475569' }}>
-                      <Mic size={16} /> 
-                      <span style={{ fontSize: '0.9rem', fontWeight: 'bold' }}>เสียงอวยพร</span>
+                {/* Render Audio or Video Greeting */}
+                {memo.audio_url && (() => {
+                  const isVideo = memo.audio_url.includes('/video_');
+                  return (
+                    <div style={{ 
+                      backgroundColor: '#f1f5f9', 
+                      borderRadius: '10px', 
+                      padding: '15px',
+                      border: '1px solid #e2e8f0'
+                    }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '10px', color: '#475569' }}>
+                        <Mic size={16} /> 
+                        <span style={{ fontSize: '0.9rem', fontWeight: 'bold' }}>
+                          {isVideo ? '🎥 วิดีโออวยพร' : 'เสียงอวยพร'}
+                        </span>
+                      </div>
+                      {isVideo ? (
+                        <video
+                          src={memo.audio_url}
+                          controls
+                          playsInline
+                          style={{ width: '100%', borderRadius: '8px', backgroundColor: '#000', display: 'block' }}
+                        />
+                      ) : (
+                        <audio src={memo.audio_url} controls style={{ width: '100%', height: '35px' }}></audio>
+                      )}
                     </div>
-                    <audio src={memo.audio_url} controls style={{ width: '100%', height: '35px' }}></audio>
-                  </div>
-                )}
+                  );
+                })()}
 
                 {/* Optional Message */}
                 {memo.message && memo.message !== 'ส่งความทรงจำผ่าน Photo Booth' && memo.message !== 'ส่งรูปภาพ/เสียงอวยพร' && (

@@ -3,6 +3,7 @@ import { supabase } from '../supabaseClient';
 import { 
   Camera, 
   Mic, 
+  Video,
   Square, 
   Send, 
   CheckCircle, 
@@ -111,13 +112,26 @@ const PhotoBooth = () => {
   const [stripResult, setStripResult] = useState(null); // { blob, previewUrl }
   const [isGeneratingStrip, setIsGeneratingStrip] = useState(false);
 
-  // Audio state
+  // Audio & Video Greeting state
+  const [recordMode, setRecordMode] = useState('audio'); // 'audio' | 'video'
   const [isRecording, setIsRecording] = useState(false);
   const [recordingSeconds, setRecordingSeconds] = useState(0);
   const [audioBlob, setAudioBlob] = useState(null);
   const [audioPreviewUrl, setAudioPreviewUrl] = useState(null);
   const mediaRecorderRef = useRef(null);
   const audioChunksRef = useRef([]);
+
+  // Video Greeting state
+  const [isRecordingVideo, setIsRecordingVideo] = useState(false);
+  const [videoSeconds, setVideoSeconds] = useState(0);
+  const [videoBlob, setVideoBlob] = useState(null);
+  const [videoPreviewUrl, setVideoPreviewUrl] = useState(null);
+  const [videoFacingMode, setVideoFacingMode] = useState('user');
+  const videoBoothRef = useRef(null);
+  const videoStreamRef = useRef(null);
+  const videoRecorderRef = useRef(null);
+  const videoChunksRef = useRef([]);
+  const MAX_VIDEO_SECONDS = 30;
 
   useEffect(() => {
     if (!isRecording) return;
@@ -126,6 +140,20 @@ const PhotoBooth = () => {
     }, 1000);
     return () => clearInterval(id);
   }, [isRecording]);
+
+  useEffect(() => {
+    if (!isRecordingVideo) return;
+    const id = setInterval(() => {
+      setVideoSeconds((s) => {
+        if (s + 1 >= MAX_VIDEO_SECONDS) {
+          stopVideoRecording();
+          return MAX_VIDEO_SECONDS;
+        }
+        return s + 1;
+      });
+    }, 1000);
+    return () => clearInterval(id);
+  }, [isRecordingVideo]);
 
   const formatRecTime = (secs) => {
     const m = String(Math.floor(secs / 60)).padStart(2, '0');
@@ -550,6 +578,127 @@ const PhotoBooth = () => {
     }
   };
 
+  // ---- VIDEO GREETING LOGIC ----
+  const stopVideoPreview = () => {
+    if (videoStreamRef.current) {
+      videoStreamRef.current.getTracks().forEach((track) => track.stop());
+      videoStreamRef.current = null;
+    }
+    if (videoBoothRef.current) {
+      videoBoothRef.current.srcObject = null;
+    }
+  };
+
+  const startVideoPreview = async (mode = videoFacingMode) => {
+    try {
+      stopVideoPreview();
+      const mediaStream = await navigator.mediaDevices.getUserMedia({
+        video: {
+          facingMode: mode,
+          width: { ideal: 1280 },
+          height: { ideal: 720 }
+        },
+        audio: true
+      });
+      videoStreamRef.current = mediaStream;
+      setVideoFacingMode(mode);
+      if (videoBoothRef.current) {
+        videoBoothRef.current.srcObject = mediaStream;
+      }
+    } catch (err) {
+      console.error('Video camera error:', err);
+      alert('ไม่สามารถเข้าถึงกล้องและไมโครโฟนสำหรับถ่ายวิดีโอได้ครับ');
+    }
+  };
+
+  const startVideoRecording = async () => {
+    try {
+      if (!videoStreamRef.current) {
+        await startVideoPreview(videoFacingMode);
+      }
+      const activeStream = videoStreamRef.current;
+      if (!activeStream) return;
+
+      // Clear audio greeting if switching to video greeting
+      if (audioBlob || audioPreviewUrl) {
+        setAudioBlob(null);
+        setAudioPreviewUrl(null);
+        setRecordingSeconds(0);
+      }
+
+      const preferredTypes = [
+        'video/mp4;codecs=avc1,mp4a.40.2',
+        'video/mp4',
+        'video/webm;codecs=vp9,opus',
+        'video/webm;codecs=vp8,opus',
+        'video/webm'
+      ];
+      let chosenMime = '';
+      if (typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported) {
+        chosenMime = preferredTypes.find((t) => MediaRecorder.isTypeSupported(t)) || '';
+      }
+
+      const recorder = chosenMime
+        ? new MediaRecorder(activeStream, { mimeType: chosenMime })
+        : new MediaRecorder(activeStream);
+
+      videoRecorderRef.current = recorder;
+      videoChunksRef.current = [];
+
+      recorder.ondataavailable = (event) => {
+        if (event.data && event.data.size > 0) {
+          videoChunksRef.current.push(event.data);
+        }
+      };
+
+      recorder.onstop = () => {
+        const mimeType = recorder.mimeType || chosenMime || 'video/mp4';
+        const blob = new Blob(videoChunksRef.current, { type: mimeType });
+        setVideoBlob(blob);
+        setVideoPreviewUrl((prev) => {
+          if (prev) URL.revokeObjectURL(prev);
+          return URL.createObjectURL(blob);
+        });
+        stopVideoPreview();
+      };
+
+      recorder.start(250);
+      setVideoSeconds(0);
+      setIsRecordingVideo(true);
+    } catch (err) {
+      console.error('Video record error:', err);
+      alert('ไม่สามารถเริ่มบันทึกวิดีโอได้ครับ');
+    }
+  };
+
+  const stopVideoRecording = () => {
+    if (videoRecorderRef.current && videoRecorderRef.current.state !== 'inactive') {
+      videoRecorderRef.current.stop();
+    }
+    setIsRecordingVideo(false);
+  };
+
+  const resetVideo = () => {
+    setVideoBlob(null);
+    setVideoPreviewUrl((prev) => {
+      if (prev) URL.revokeObjectURL(prev);
+      return null;
+    });
+    setVideoSeconds(0);
+  };
+
+  const handleDownloadVideo = () => {
+    if (!videoBlob || !videoPreviewUrl) return;
+    const ext = videoBlob.type?.includes('mp4') ? 'mp4' : 'webm';
+    saveImagesToDevice([
+      {
+        blob: videoBlob,
+        previewUrl: videoPreviewUrl,
+        filename: `Taii_Toey_Video_Wish.${ext}`
+      }
+    ]);
+  };
+
   useEffect(() => {
     if (step === 'photo') {
       startCamera();
@@ -559,17 +708,34 @@ const PhotoBooth = () => {
     
     if (step !== 'audio') {
       stopRecording();
+      stopVideoRecording();
+      stopVideoPreview();
     }
 
     return () => {
       stopCamera();
       stopRecording();
+      stopVideoRecording();
+      stopVideoPreview();
     };
   }, [step]);
+
+  useEffect(() => {
+    if (step === 'audio' && recordMode === 'video' && !videoPreviewUrl) {
+      startVideoPreview(videoFacingMode);
+    } else if (step !== 'audio' || recordMode !== 'video') {
+      stopVideoRecording();
+      stopVideoPreview();
+    }
+  }, [step, recordMode, videoPreviewUrl]);
 
   // ---- AUDIO LOGIC ----
   const startRecording = async () => {
     try {
+      // Clear video greeting if switching to audio greeting
+      if (videoBlob || videoPreviewUrl) {
+        resetVideo();
+      }
       const audioStream = await navigator.mediaDevices.getUserMedia({ audio: true });
       const mediaRecorder = new MediaRecorder(audioStream);
       mediaRecorderRef.current = mediaRecorder;
@@ -667,8 +833,8 @@ const PhotoBooth = () => {
   // Submit to Supabase
   const handleSubmit = async () => {
     if (!name.trim()) return;
-    if (photos.length === 0 && !stripResult?.blob && !audioBlob) {
-      alert("กรุณาถ่ายรูปหรืออัดเสียงอย่างน้อย 1 อย่างครับ");
+    if (photos.length === 0 && !stripResult?.blob && !audioBlob && !videoBlob) {
+      alert("กรุณาถ่ายรูป อัดเสียง หรือถ่ายวิดีโออย่างน้อย 1 อย่างครับ");
       return;
     }
 
@@ -707,8 +873,23 @@ const PhotoBooth = () => {
         photoUrls.push(publicUrl);
       }
 
-      // 2. Upload Audio
-      if (audioBlob) {
+      // 2. Upload Video Greeting OR Audio Greeting
+      if (videoBlob) {
+        const ext = videoBlob.type?.includes('mp4') ? 'mp4' : 'webm';
+        const videoName = `video_${timestamp}.${ext}`;
+        const { error: videoError } = await supabase.storage
+          .from('guest_media')
+          .upload(videoName, videoBlob, {
+            contentType: videoBlob.type || (ext === 'mp4' ? 'video/mp4' : 'video/webm')
+          });
+
+        if (videoError) throw videoError;
+
+        const { data: { publicUrl } } = supabase.storage
+          .from('guest_media')
+          .getPublicUrl(videoName);
+        uploadedAudioUrl = publicUrl;
+      } else if (audioBlob) {
         let finalAudioBlob = audioBlob;
         let ext = 'webm';
         
@@ -860,7 +1041,7 @@ const PhotoBooth = () => {
 
         {/* STEP 2: SELECT (Compact single-screen mobile layout when media is ready) */}
         {step === 'select' && (() => {
-          const hasMedia = photos.length > 0 || boothPhotos.length > 0 || Boolean(audioBlob);
+          const hasMedia = photos.length > 0 || boothPhotos.length > 0 || Boolean(audioBlob) || Boolean(videoBlob);
           return (
             <motion.div initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }}>
               <h2 style={{ textAlign: 'center', margin: hasMedia ? '0 0 12px 0' : '0 0 22px 0', color: '#4a3038', fontSize: hasMedia ? '1.15rem' : '1.4rem', lineHeight: '1.3' }}>
@@ -928,7 +1109,7 @@ const PhotoBooth = () => {
                       cursor: 'pointer'
                     }}
                   >
-                    <Mic size={16} color="#c46d82" /> {audioBlob ? 'อัดเสียงใหม่' : 'อัดเสียงอวยพร'}
+                    <Mic size={16} color="#c46d82" /> {audioBlob || videoBlob ? 'อัดเสียง/วิดีโอใหม่' : 'อัดเสียง / วิดีโอ'}
                   </button>
                 </div>
               ) : (
@@ -980,10 +1161,10 @@ const PhotoBooth = () => {
                     </div>
                     <div style={{ flex: 1 }}>
                       <h3 style={{ margin: '0 0 4px 0', color: '#4a3038', fontSize: '1.05rem' }}>
-                        อัดเสียงอวยพร (เทปคาสเซ็ท)
+                        อัดเสียง / วิดีโออวยพร
                       </h3>
                       <p style={{ margin: 0, fontSize: '0.72rem', color: '#88686e', lineHeight: '1.4' }}>
-                        ฝากข้อความเสียงซึ้งๆ หรือคำอวยพร
+                        ฝากเสียงเทปคาสเซ็ท หรือ ถ่ายวิดีโออวยพรบ่าวสาว
                       </p>
                     </div>
                   </button>
@@ -1134,10 +1315,24 @@ const PhotoBooth = () => {
                   {audioPreviewUrl && (
                     <audio src={audioPreviewUrl} controls style={{ width: '100%', height: '34px' }}></audio>
                   )}
+
+                  {videoPreviewUrl && (
+                    <div style={{ marginTop: photos.length > 0 || boothPhotos.length > 0 ? '8px' : '0' }}>
+                      <div style={{ fontSize: '0.76rem', fontWeight: '600', color: '#88686e', marginBottom: '5px' }}>
+                        🎥 วิดีโออวยพร ({formatRecTime(videoSeconds)})
+                      </div>
+                      <video
+                        src={videoPreviewUrl}
+                        controls
+                        playsInline
+                        style={{ width: '100%', maxHeight: '170px', borderRadius: '10px', backgroundColor: '#1a1412', display: 'block' }}
+                      />
+                    </div>
+                  )}
                 </div>
               )}
 
-              {(photos.length > 0 || stripResult?.blob || audioBlob) && (
+              {(photos.length > 0 || stripResult?.blob || audioBlob || videoBlob) && (
                 <button 
                   onClick={handleSubmit} 
                   style={{ 
@@ -1700,14 +1895,77 @@ const PhotoBooth = () => {
           </motion.div>
         )}
 
-        {/* STEP 4: AUDIO TAPE (Classic Vintage Wedding Cassette) */}
+        {/* STEP 4: AUDIO TAPE & VIDEO GREETING */}
         {step === 'audio' && (
           <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} style={{ textAlign: 'center' }}>
-            <div style={{ marginBottom: '16px' }}>
-              <span style={{ display: 'inline-block', padding: '4px 12px', borderRadius: '20px', backgroundColor: '#fbf4e8', border: '1px solid #d8be98', color: '#7a5948', fontSize: '0.7rem', fontWeight: '700', letterSpacing: '1.5px' }}>
-                ANALOG VOICE GUESTBOOK
-              </span>
+            {/* Mode Switcher: Audio Cassette vs Video Greeting */}
+            <div style={{
+              display: 'grid',
+              gridTemplateColumns: '1fr 1fr',
+              gap: '6px',
+              padding: '4px',
+              backgroundColor: '#fdf0f4',
+              borderRadius: '14px',
+              border: '1px solid #f0c4cf',
+              marginBottom: '16px'
+            }}>
+              <button
+                type="button"
+                onClick={() => {
+                  if (isRecordingVideo) stopVideoRecording();
+                  setRecordMode('audio');
+                }}
+                style={{
+                  padding: '9px 10px',
+                  borderRadius: '10px',
+                  border: 'none',
+                  backgroundColor: recordMode === 'audio' ? '#c46d82' : 'transparent',
+                  color: recordMode === 'audio' ? '#fff' : '#88686e',
+                  fontSize: '0.84rem',
+                  fontWeight: '600',
+                  cursor: 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: '6px',
+                  transition: 'all 0.2s'
+                }}
+              >
+                <Mic size={15} /> อัดเสียง (เทป)
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  if (isRecording) stopRecording();
+                  setRecordMode('video');
+                }}
+                style={{
+                  padding: '9px 10px',
+                  borderRadius: '10px',
+                  border: 'none',
+                  backgroundColor: recordMode === 'video' ? '#c46d82' : 'transparent',
+                  color: recordMode === 'video' ? '#fff' : '#88686e',
+                  fontSize: '0.84rem',
+                  fontWeight: '600',
+                  cursor: 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: '6px',
+                  transition: 'all 0.2s'
+                }}
+              >
+                <Video size={15} /> ถ่ายวิดีโออวยพร
+              </button>
             </div>
+
+            {recordMode === 'audio' ? (
+              <>
+                <div style={{ marginBottom: '14px' }}>
+                  <span style={{ display: 'inline-block', padding: '4px 12px', borderRadius: '20px', backgroundColor: '#fbf4e8', border: '1px solid #d8be98', color: '#7a5948', fontSize: '0.7rem', fontWeight: '700', letterSpacing: '1.5px' }}>
+                    ANALOG VOICE GUESTBOOK
+                  </span>
+                </div>
 
             {/* Classic Vintage Cassette Shell */}
             <div style={{
@@ -1988,9 +2246,155 @@ const PhotoBooth = () => {
                 </button>
               </div>
             )}
+              </>
+            ) : (
+              /* VIDEO GREETING RECORDER */
+              <div>
+                <div style={{
+                  position: 'relative',
+                  width: '100%',
+                  maxWidth: '300px',
+                  aspectRatio: '3 / 4',
+                  margin: '0 auto 14px',
+                  borderRadius: '18px',
+                  overflow: 'hidden',
+                  backgroundColor: '#1a1412',
+                  border: '2px solid #f0c4cf',
+                  boxShadow: '0 10px 26px rgba(196,109,130,0.18)'
+                }}>
+                  {!videoPreviewUrl ? (
+                    <>
+                      <video
+                        ref={videoBoothRef}
+                        autoPlay
+                        playsInline
+                        muted
+                        style={{
+                          width: '100%',
+                          height: '100%',
+                          objectFit: 'cover',
+                          transform: videoFacingMode === 'user' ? 'scaleX(-1)' : 'none',
+                          display: 'block'
+                        }}
+                      />
 
-            <button onClick={() => setStep('select')} style={{ width: '100%', padding: '14px', background: 'linear-gradient(135deg, #e8a8b8 0%, #c46d82 100%)', color: '#fff', border: 'none', borderRadius: '12px', marginTop: '20px', cursor: 'pointer', fontWeight: '600', fontSize: '0.98rem', boxShadow: '0 4px 14px rgba(196,109,130,0.25)' }}>
-              เสร็จสิ้นการอัดเสียง
+                      {/* Flip Camera Button (when not recording) */}
+                      {!isRecordingVideo && (
+                        <button
+                          type="button"
+                          onClick={() => startVideoPreview(videoFacingMode === 'user' ? 'environment' : 'user')}
+                          style={{
+                            position: 'absolute',
+                            top: '10px',
+                            right: '10px',
+                            width: '36px',
+                            height: '36px',
+                            borderRadius: '50%',
+                            backgroundColor: 'rgba(255,255,255,0.88)',
+                            border: 'none',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            cursor: 'pointer',
+                            boxShadow: '0 2px 8px rgba(0,0,0,0.2)'
+                          }}
+                          title="สลับกล้องหน้า-หลัง"
+                        >
+                          <RefreshCw size={17} color="#4a3038" />
+                        </button>
+                      )}
+
+                      {/* Live REC Badge */}
+                      <div style={{
+                        position: 'absolute',
+                        top: '10px',
+                        left: '10px',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '6px',
+                        padding: '4px 10px',
+                        borderRadius: '16px',
+                        backgroundColor: isRecordingVideo ? 'rgba(225, 29, 72, 0.9)' : 'rgba(26, 20, 18, 0.65)',
+                        color: '#fff',
+                        fontSize: '0.72rem',
+                        fontWeight: '700',
+                        fontFamily: 'Montserrat, monospace',
+                        letterSpacing: '0.5px'
+                      }}>
+                        <span style={{
+                          width: '7px',
+                          height: '7px',
+                          borderRadius: '50%',
+                          backgroundColor: isRecordingVideo ? '#fff' : '#f0a8b8'
+                        }} />
+                        {isRecordingVideo
+                          ? `REC ${formatRecTime(videoSeconds)} / 00:${MAX_VIDEO_SECONDS}`
+                          : `สูงสุด ${MAX_VIDEO_SECONDS} วิ`}
+                      </div>
+                    </>
+                  ) : (
+                    <video
+                      src={videoPreviewUrl}
+                      controls
+                      playsInline
+                      style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block', backgroundColor: '#000' }}
+                    />
+                  )}
+                </div>
+
+                {/* Video Controls */}
+                {!videoPreviewUrl ? (
+                  <div style={{ display: 'flex', justifyContent: 'center', gap: '14px' }}>
+                    {!isRecordingVideo ? (
+                      <button
+                        type="button"
+                        onClick={startVideoRecording}
+                        style={{ display: 'flex', alignItems: 'center', gap: '10px', padding: '13px 26px', background: 'linear-gradient(135deg, #c46d82 0%, #9e4b60 100%)', color: '#fff', border: 'none', borderRadius: '30px', fontSize: '0.98rem', fontWeight: '600', cursor: 'pointer', boxShadow: '0 6px 16px rgba(196,109,130,0.32)' }}
+                      >
+                        <div style={{ width: '11px', height: '11px', backgroundColor: '#fff', borderRadius: '50%' }}></div> กดเพื่อเริ่มถ่ายวิดีโอ
+                      </button>
+                    ) : (
+                      <motion.button
+                        type="button"
+                        animate={{ scale: [1, 1.04, 1] }}
+                        transition={{ repeat: Infinity, duration: 1 }}
+                        onClick={stopVideoRecording}
+                        style={{ display: 'flex', alignItems: 'center', gap: '10px', padding: '13px 26px', backgroundColor: '#2a211d', color: '#fbf4e8', border: '1.5px solid #c5a57a', borderRadius: '30px', fontSize: '0.98rem', fontWeight: '600', cursor: 'pointer', boxShadow: '0 6px 16px rgba(42,33,29,0.28)' }}
+                      >
+                        <Square size={15} fill="#e11d48" color="#e11d48" /> หยุดถ่ายวิดีโอ
+                      </motion.button>
+                    )}
+                  </div>
+                ) : (
+                  <div style={{ display: 'flex', justifyContent: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                    <button
+                      type="button"
+                      onClick={resetVideo}
+                      style={{ padding: '9px 16px', backgroundColor: '#fff', color: '#7a5948', border: '1.5px solid #d8be98', borderRadius: '20px', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '0.84rem', fontWeight: '600' }}
+                    >
+                      <RefreshCw size={14} /> ถ่ายวิดีโอใหม่
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleDownloadVideo}
+                      style={{ padding: '9px 16px', backgroundColor: '#fff5f7', color: '#c46d82', border: '1.5px solid #e8a8b8', borderRadius: '20px', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '0.84rem', fontWeight: '600' }}
+                    >
+                      <Download size={14} /> บันทึกวิดีโอ
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+
+            <button
+              onClick={() => {
+                if (isRecording) stopRecording();
+                if (isRecordingVideo) stopVideoRecording();
+                setStep('select');
+              }}
+              style={{ width: '100%', padding: '14px', background: 'linear-gradient(135deg, #e8a8b8 0%, #c46d82 100%)', color: '#fff', border: 'none', borderRadius: '12px', marginTop: '18px', cursor: 'pointer', fontWeight: '600', fontSize: '0.98rem', boxShadow: '0 4px 14px rgba(196,109,130,0.25)' }}
+            >
+              {recordMode === 'video' ? 'เสร็จสิ้นการถ่ายวิดีโอ' : 'เสร็จสิ้นการอัดเสียง'}
             </button>
           </motion.div>
         )}
