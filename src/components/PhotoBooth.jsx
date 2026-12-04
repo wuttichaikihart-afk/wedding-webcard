@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import lamejs from 'lamejs';
+import { generatePhotoStrip3x1, STRIP_THEMES } from './photobooth/stripGenerator';
 
 // Wedding Theme Frames (1080x1920 PNG transparent)
 const FRAMES = [
@@ -84,7 +85,8 @@ const FILTERS = [
 ];
 
 const PhotoBooth = () => {
-  const [step, setStep] = useState('name'); // 'name', 'select', 'photo', 'audio', 'uploading', 'success'
+  const [step, setStep] = useState('name'); // 'name', 'select', 'photo_mode', 'photo', 'audio', 'uploading', 'success'
+  const [photoMode, setPhotoMode] = useState('frame'); // 'frame' (พร้อมกรอบ 9:16) | 'booth' (Photobooth 3x1)
   const [name, setName] = useState('');
   const [insertedRecord, setInsertedRecord] = useState(null);
   const [copiedLink, setCopiedLink] = useState(false);
@@ -93,7 +95,8 @@ const PhotoBooth = () => {
   const videoRef = useRef(null);
   const canvasRef = useRef(null);
   const [stream, setStream] = useState(null);
-  const [photos, setPhotos] = useState([]); // array of { blob, preview, frameName }
+  const [photos, setPhotos] = useState([]); // โหมด 1: ถ่ายภาพพร้อมกรอบ (สูงสุด 5 รูป)
+  const [boothPhotos, setBoothPhotos] = useState([]); // โหมด 2: ถ่ายภาพแบบ Photobooth 3x1 (3 ช็อต)
   const [activeFilter, setActiveFilter] = useState(FILTERS[0]);
   const [activeFrame, setActiveFrame] = useState(FRAMES[0]);
   const [facingMode, setFacingMode] = useState('user'); // 'user' or 'environment'
@@ -101,6 +104,12 @@ const PhotoBooth = () => {
   const [countdown, setCountdown] = useState(null);
   const [isFlashing, setIsFlashing] = useState(false);
   const MAX_PHOTOS = 5;
+  const MAX_BOOTH_SHOTS = 3;
+
+  // 3x1 Pink Photo Strip state
+  const [stripThemeId, setStripThemeId] = useState(STRIP_THEMES[0].id);
+  const [stripResult, setStripResult] = useState(null); // { blob, previewUrl }
+  const [isGeneratingStrip, setIsGeneratingStrip] = useState(false);
 
   // Audio state
   const [isRecording, setIsRecording] = useState(false);
@@ -191,7 +200,12 @@ const PhotoBooth = () => {
 
   // Trigger Snap with Countdown
   const triggerCapture = () => {
-    if (photos.length >= MAX_PHOTOS) {
+    if (photoMode === 'booth') {
+      if (boothPhotos.length >= MAX_BOOTH_SHOTS) {
+        alert(`โหมด Photobooth ถ่ายครบ ${MAX_BOOTH_SHOTS} ช็อตแล้วครับ (ลบช็อตเดิมออกเพื่อถ่ายใหม่ได้)`);
+        return;
+      }
+    } else if (photos.length >= MAX_PHOTOS) {
       alert(`ถ่ายได้สูงสุด ${MAX_PHOTOS} รูปครับ`);
       return;
     }
@@ -215,6 +229,53 @@ const PhotoBooth = () => {
     }
   };
 
+  // Helper: draw video or image onto canvas with cover crop + active beauty filter
+  const drawFilteredCover = (canvas, source, srcW, srcH, targetW, targetH, mirror = false) => {
+    canvas.width = targetW;
+    canvas.height = targetH;
+    const ctx = canvas.getContext('2d');
+
+    const srcRatio = srcW / srcH;
+    const targetRatio = targetW / targetH;
+    let sWidth, sHeight, sx, sy;
+
+    if (srcRatio > targetRatio) {
+      sHeight = srcH;
+      sWidth = srcH * targetRatio;
+      sx = (srcW - sWidth) / 2;
+      sy = 0;
+    } else {
+      sWidth = srcW;
+      sHeight = srcW / targetRatio;
+      sx = 0;
+      sy = (srcH - sHeight) / 2;
+    }
+
+    const drawPass = () => {
+      if (mirror) {
+        ctx.translate(targetW, 0);
+        ctx.scale(-1, 1);
+      }
+      ctx.drawImage(source, sx, sy, sWidth, sHeight, 0, 0, targetW, targetH);
+    };
+
+    ctx.save();
+    ctx.filter = activeFilter.value;
+    drawPass();
+    ctx.restore();
+
+    if (activeFilter.beauty) {
+      ctx.save();
+      ctx.globalAlpha = activeFilter.beautyAlpha || 0.36;
+      ctx.globalCompositeOperation = activeFilter.beautyBlend || 'screen';
+      ctx.filter = activeFilter.beautyFilter || 'blur(12px) brightness(1.16) contrast(0.90) saturate(1.06)';
+      drawPass();
+      ctx.restore();
+    }
+
+    return ctx;
+  };
+
   // Execute Photo Snap & Frame Composition
   const doSnap = async () => {
     if (!videoRef.current || !canvasRef.current) return;
@@ -225,60 +286,20 @@ const PhotoBooth = () => {
 
     const video = videoRef.current;
     const canvas = canvasRef.current;
+    const mirror = facingMode === 'user';
 
-    // Standard 9:16 portrait dimensions for high resolution
-    const targetWidth = 1080;
-    const targetHeight = 1920;
-    canvas.width = targetWidth;
-    canvas.height = targetHeight;
-    const ctx = canvas.getContext('2d');
-
-    // Calculate crop to fill 9:16 without stretching
-    const videoRatio = video.videoWidth / video.videoHeight;
-    const targetRatio = targetWidth / targetHeight;
-    let sWidth, sHeight, sx, sy;
-
-    if (videoRatio > targetRatio) {
-      sHeight = video.videoHeight;
-      sWidth = video.videoHeight * targetRatio;
-      sx = (video.videoWidth - sWidth) / 2;
-      sy = 0;
-    } else {
-      sWidth = video.videoWidth;
-      sHeight = video.videoWidth / targetRatio;
-      sx = 0;
-      sy = (video.videoHeight - sHeight) / 2;
+    // 1. Mode 2: Photobooth 3x1 -> capture clean 4:3 shot directly from camera
+    if (photoMode === 'booth') {
+      drawFilteredCover(canvas, video, video.videoWidth, video.videoHeight, 1200, 900, mirror);
+      const cleanBlob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.92));
+      if (!cleanBlob) return;
+      const cleanPreview = URL.createObjectURL(cleanBlob);
+      setBoothPhotos(prev => [...prev, { blob: cleanBlob, preview: cleanPreview }]);
+      return;
     }
 
-    // 1. Draw video feed
-    ctx.save();
-    ctx.filter = activeFilter.value;
-    if (facingMode === 'user') {
-      ctx.translate(targetWidth, 0);
-      ctx.scale(-1, 1);
-      ctx.drawImage(video, sx, sy, sWidth, sHeight, 0, 0, targetWidth, targetHeight);
-    } else {
-      ctx.drawImage(video, sx, sy, sWidth, sHeight, 0, 0, targetWidth, targetHeight);
-    }
-    ctx.restore();
-
-    // 1.5 Beauty Skin Smoothing & Acne Erasing Layer (TikTok / Smooth Skin)
-    if (activeFilter.beauty) {
-      ctx.save();
-      ctx.globalAlpha = activeFilter.beautyAlpha || 0.36;
-      ctx.globalCompositeOperation = activeFilter.beautyBlend || 'screen';
-      ctx.filter = activeFilter.beautyFilter || 'blur(12px) brightness(1.16) contrast(0.90) saturate(1.06)';
-      if (facingMode === 'user') {
-        ctx.translate(targetWidth, 0);
-        ctx.scale(-1, 1);
-        ctx.drawImage(video, sx, sy, sWidth, sHeight, 0, 0, targetWidth, targetHeight);
-      } else {
-        ctx.drawImage(video, sx, sy, sWidth, sHeight, 0, 0, targetWidth, targetHeight);
-      }
-      ctx.restore();
-    }
-
-    // 2. Composite Transparent Wedding Frame (Unmirrored)
+    // 2. Mode 1: Photo with Wedding Frame (9:16 portrait)
+    const ctx = drawFilteredCover(canvas, video, video.videoWidth, video.videoHeight, 1080, 1920, mirror);
     if (activeFrame && activeFrame.src) {
       try {
         const frameImg = new Image();
@@ -291,19 +312,18 @@ const PhotoBooth = () => {
             frameImg.onerror = resolve;
           }
         });
-        ctx.drawImage(frameImg, 0, 0, targetWidth, targetHeight);
+        ctx.drawImage(frameImg, 0, 0, 1080, 1920);
       } catch (err) {
         console.warn("Could not draw frame overlay:", err);
       }
     }
 
-    // 3. Export as JPEG blob
     canvas.toBlob((blob) => {
       if (blob) {
-        setPhotos(prev => [...prev, { 
-          blob, 
-          preview: URL.createObjectURL(blob), 
-          frameName: activeFrame?.shortName 
+        setPhotos(prev => [...prev, {
+          blob,
+          preview: URL.createObjectURL(blob),
+          frameName: activeFrame?.shortName
         }]);
       }
     }, 'image/jpeg', 0.9);
@@ -311,7 +331,7 @@ const PhotoBooth = () => {
 
   const fileInputRef = useRef(null);
 
-  // เลือกรูปจากอัลบั้ม / แกลเลอรีในเครื่องมาใส่กรอบแต่งงาน
+  // เลือกรูปจากอัลบั้ม / แกลเลอรีในเครื่อง
   const handleFileUpload = (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -324,43 +344,20 @@ const PhotoBooth = () => {
       URL.revokeObjectURL(objectUrl);
       if (!canvasRef.current) return;
       const canvas = canvasRef.current;
-      const targetWidth = 1080;
-      const targetHeight = 1920;
-      canvas.width = targetWidth;
-      canvas.height = targetHeight;
-      const ctx = canvas.getContext('2d');
 
-      const imgRatio = img.width / img.height;
-      const targetRatio = targetWidth / targetHeight;
-      let sWidth, sHeight, sx, sy;
-
-      if (imgRatio > targetRatio) {
-        sHeight = img.height;
-        sWidth = img.height * targetRatio;
-        sx = (img.width - sWidth) / 2;
-        sy = 0;
-      } else {
-        sWidth = img.width;
-        sHeight = img.width / targetRatio;
-        sx = 0;
-        sy = (img.height - sHeight) / 2;
+      // Mode 2: Photobooth 3x1 -> clean 4:3 upload directly into booth slot
+      if (photoMode === 'booth') {
+        drawFilteredCover(canvas, img, img.width, img.height, 1200, 900, false);
+        const cleanBlob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.92));
+        if (cleanBlob) {
+          setBoothPhotos(prev => [...prev, { blob: cleanBlob, preview: URL.createObjectURL(cleanBlob) }]);
+        }
+        if (fileInputRef.current) fileInputRef.current.value = '';
+        return;
       }
 
-      ctx.save();
-      ctx.filter = activeFilter.value;
-      ctx.drawImage(img, sx, sy, sWidth, sHeight, 0, 0, targetWidth, targetHeight);
-      ctx.restore();
-
-      // Beauty Skin Smoothing & Acne Erasing Layer for uploaded photo
-      if (activeFilter.beauty) {
-        ctx.save();
-        ctx.globalAlpha = activeFilter.beautyAlpha || 0.36;
-        ctx.globalCompositeOperation = activeFilter.beautyBlend || 'screen';
-        ctx.filter = activeFilter.beautyFilter || 'blur(12px) brightness(1.16) contrast(0.90) saturate(1.06)';
-        ctx.drawImage(img, sx, sy, sWidth, sHeight, 0, 0, targetWidth, targetHeight);
-        ctx.restore();
-      }
-
+      // Mode 1: Framed portrait 9:16
+      const ctx = drawFilteredCover(canvas, img, img.width, img.height, 1080, 1920, false);
       if (activeFrame && activeFrame.src) {
         try {
           const frameImg = new Image();
@@ -373,7 +370,7 @@ const PhotoBooth = () => {
               frameImg.onerror = resolve;
             }
           });
-          ctx.drawImage(frameImg, 0, 0, targetWidth, targetHeight);
+          ctx.drawImage(frameImg, 0, 0, 1080, 1920);
         } catch (err) {
           console.warn("Could not draw frame overlay:", err);
         }
@@ -381,9 +378,9 @@ const PhotoBooth = () => {
 
       canvas.toBlob((blob) => {
         if (blob) {
-          setPhotos(prev => [...prev, { 
-            blob, 
-            preview: URL.createObjectURL(blob), 
+          setPhotos(prev => [...prev, {
+            blob,
+            preview: URL.createObjectURL(blob),
             frameName: activeFrame?.shortName || 'อัปโหลด'
           }]);
         }
@@ -396,6 +393,79 @@ const PhotoBooth = () => {
     const newPhotos = [...photos];
     newPhotos.splice(index, 1);
     setPhotos(newPhotos);
+  };
+
+  const removeBoothPhoto = (index) => {
+    const next = [...boothPhotos];
+    next.splice(index, 1);
+    setBoothPhotos(next);
+  };
+
+  // Auto-generate 3x1 Pink Wedding Photo Strip whenever 3 booth shots are ready
+  useEffect(() => {
+    let cancelled = false;
+
+    if (boothPhotos.length < 3) {
+      setStripResult((prev) => {
+        if (prev?.previewUrl) URL.revokeObjectURL(prev.previewUrl);
+        return null;
+      });
+      return;
+    }
+
+    const imageUrls = boothPhotos.slice(0, 3).map((p) => p.preview);
+
+    setIsGeneratingStrip(true);
+    generatePhotoStrip3x1(imageUrls, { themeId: stripThemeId, guestName: name })
+      .then((res) => {
+        if (cancelled) {
+          URL.revokeObjectURL(res.previewUrl);
+          return;
+        }
+        setStripResult((prev) => {
+          if (prev?.previewUrl) URL.revokeObjectURL(prev.previewUrl);
+          return res;
+        });
+      })
+      .catch((err) => {
+        console.error('Strip generation failed:', err);
+      })
+      .finally(() => {
+        if (!cancelled) setIsGeneratingStrip(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [boothPhotos, stripThemeId, name]);
+
+  const handleDownloadStrip = () => {
+    if (!stripResult?.previewUrl) return;
+    const link = document.createElement('a');
+    link.href = stripResult.previewUrl;
+    link.download = `Taii_Toey_PhotoStrip_3x1.jpg`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  };
+
+  const handleShareStrip = async () => {
+    if (navigator.share && stripResult?.blob) {
+      try {
+        const file = new File([stripResult.blob], 'Taii_Toey_PhotoStrip_3x1.jpg', { type: 'image/jpeg' });
+        await navigator.share({
+          title: 'Taii & Toey Wedding Photo Strip',
+          text: 'ภาพ Photo Booth 3x1 งานแต่ง Taii & Toey 💍🌸 #TAIITOEYWEDDING',
+          files: [file]
+        });
+      } catch (err) {
+        if (err.name !== 'AbortError') {
+          console.log('Share strip failed:', err);
+        }
+      }
+    } else {
+      alert("เบราว์เซอร์นี้ไม่รองรับการแชร์โดยตรง สามารถกด 'บันทึกภาพ 3×1' ลงเครื่องแล้วแชร์ได้เลยครับ");
+    }
   };
 
   // Native Web Share API
@@ -533,7 +603,7 @@ const PhotoBooth = () => {
   // Submit to Supabase
   const handleSubmit = async () => {
     if (!name.trim()) return;
-    if (photos.length === 0 && !audioBlob) {
+    if (photos.length === 0 && !stripResult?.blob && !audioBlob) {
       alert("กรุณาถ่ายรูปหรืออัดเสียงอย่างน้อย 1 อย่างครับ");
       return;
     }
@@ -544,7 +614,21 @@ const PhotoBooth = () => {
     let uploadedAudioUrl = null;
 
     try {
-      // 1. Upload Photos
+      // 1. Upload 3x1 Pink Photo Strip first (if generated)
+      if (stripResult?.blob) {
+        const stripName = `strip_3x1_${timestamp}.jpg`;
+        const { error: stripError } = await supabase.storage
+          .from('guest_media')
+          .upload(stripName, stripResult.blob);
+        if (!stripError) {
+          const { data: { publicUrl } } = supabase.storage
+            .from('guest_media')
+            .getPublicUrl(stripName);
+          photoUrls.push(publicUrl);
+        }
+      }
+
+      // 1.5 Upload Individual Photos
       for (let i = 0; i < photos.length; i++) {
         const photoName = `photo_${timestamp}_${i}.jpg`;
         const { error: photoError } = await supabase.storage
@@ -611,91 +695,71 @@ const PhotoBooth = () => {
   };
 
   return (
-    <div style={{ minHeight: '100vh', backgroundColor: '#fff5f7', backgroundImage: 'linear-gradient(180deg, #fff7f9 0%, #fdf0f4 100%)', fontFamily: 'var(--font-body)', padding: '16px 10px', color: '#4a3038', display: 'flex', alignItems: 'center', justifyContent: 'center', boxSizing: 'border-box' }}>
-      <div style={{ width: '100%', maxWidth: '480px', backgroundColor: '#fff', borderRadius: '24px', padding: '20px 14px', border: '1.5px solid #f0c4cf', boxShadow: '0 16px 45px rgba(196,109,130,0.12)', position: 'relative', boxSizing: 'border-box', overflow: 'hidden' }}>
+    <div style={{ 
+      minHeight: '100dvh', 
+      height: step === 'photo' ? '100dvh' : 'auto',
+      overflow: step === 'photo' ? 'hidden' : 'visible',
+      backgroundColor: '#fff5f7', 
+      backgroundImage: 'linear-gradient(180deg, #fff7f9 0%, #fdf0f4 100%)', 
+      fontFamily: 'var(--font-body)', 
+      padding: step === 'photo' ? '6px 8px' : '16px 10px', 
+      color: '#4a3038', 
+      display: 'flex', 
+      alignItems: 'center', 
+      justifyContent: 'center', 
+      boxSizing: 'border-box' 
+    }}>
+      <div style={{ 
+        width: '100%', 
+        maxWidth: '480px', 
+        height: step === 'photo' ? '100%' : 'auto',
+        display: step === 'photo' ? 'flex' : 'block',
+        flexDirection: 'column',
+        backgroundColor: '#fff', 
+        borderRadius: step === 'photo' ? '20px' : '24px', 
+        padding: step === 'photo' ? '10px 10px' : '20px 14px', 
+        border: '1.5px solid #f0c4cf', 
+        boxShadow: '0 16px 45px rgba(196,109,130,0.12)', 
+        position: 'relative', 
+        boxSizing: 'border-box', 
+        overflow: 'hidden' 
+      }}>
         
-        {/* Navigation Bar */}
-        {(step === 'select' || step === 'photo' || step === 'audio') && (
+        {/* Navigation Bar (Integrated inside camera header when step === 'photo' to fit 1 mobile screen) */}
+        {(step === 'select' || step === 'photo_mode' || step === 'audio') && (
           <button 
-            onClick={() => setStep(step === 'select' ? 'name' : 'select')} 
-            style={{ background: 'none', border: 'none', display: 'flex', alignItems: 'center', gap: '6px', color: '#c46d82', cursor: 'pointer', marginBottom: '16px', fontSize: '0.95rem', fontWeight: '600' }}
+            onClick={() => {
+              if (step === 'select') setStep('name');
+              else setStep('select');
+            }} 
+            style={{ background: 'none', border: 'none', display: 'flex', alignItems: 'center', gap: '6px', color: '#c46d82', cursor: 'pointer', marginBottom: '12px', fontSize: '0.95rem', fontWeight: '600' }}
           >
             <ArrowLeft size={18} /> ย้อนกลับ
           </button>
         )}
 
-        {/* STEP 1: NAME */}
+        {/* STEP 1: NAME ONLY (Clean & Romantic Start Screen) */}
         {step === 'name' && (
-          <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} style={{ textAlign: 'center', padding: '30px 10px' }}>
-            <div style={{ display: 'inline-block', padding: '8px 20px', borderRadius: '30px', background: 'rgba(232,168,184,0.25)', border: '1px solid #f0c4cf', color: '#c46d82', fontFamily: 'Montserrat, sans-serif', fontSize: '0.85rem', letterSpacing: '4px', fontWeight: '700', marginBottom: '16px' }}>
-              PHOTO BOOTH &bull; LIVE
+          <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} style={{ textAlign: 'center', padding: '36px 14px 32px' }}>
+            <div style={{ display: 'inline-block', padding: '7px 20px', borderRadius: '30px', background: 'rgba(232,168,184,0.22)', border: '1px solid #f0c4cf', color: '#c46d82', fontFamily: 'Montserrat, sans-serif', fontSize: '0.78rem', letterSpacing: '3.5px', fontWeight: '700', marginBottom: '18px' }}>
+              PHOTO BOOTH &bull; 19 DEC 2026
             </div>
-            <h1 style={{ fontFamily: 'var(--font-cursive)', fontSize: '3.2rem', color: '#c46d82', margin: '0 0 10px 0', lineHeight: '1.1' }}>
+            <h1 style={{ fontFamily: 'var(--font-cursive)', fontSize: '3.1rem', color: '#c46d82', margin: '0 0 8px 0', lineHeight: '1.1' }}>
               Taii &amp; Toey
             </h1>
-            <p style={{ color: '#88686e', marginBottom: '20px', fontSize: '1rem' }}>
+            <p style={{ color: '#88686e', margin: '0 0 18px 0', fontSize: '0.96rem', lineHeight: '1.5' }}>
               กล้องโฟโต้บูธ &amp; สมุดบันทึกความทรงจำวันแต่งงาน
             </p>
 
-            {/* พรีวิวเลือกกรอบฟิลเตอร์งานแต่งตั้งแต่หน้าแรก */}
-            <div style={{ marginBottom: '22px', textAlign: 'left' }}>
-              <div style={{ fontSize: '0.88rem', fontWeight: '600', color: '#c46d82', marginBottom: '10px', textAlign: 'center' }}>
-                ✨ เลือกกรอบฟิลเตอร์งานแต่ง (เปลี่ยนเพิ่มในกล้องได้) ✨
-              </div>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '10px' }}>
-                {FRAMES.map(f => {
-                  const isActive = activeFrame.id === f.id;
-                  return (
-                    <div
-                      key={f.id}
-                      onClick={() => setActiveFrame(f)}
-                      style={{
-                        borderRadius: '14px',
-                        border: isActive ? '2.5px solid #c46d82' : '1.5px solid #f0c4cf',
-                        backgroundColor: isActive ? '#fff0f3' : '#fafafa',
-                        padding: '8px',
-                        cursor: 'pointer',
-                        textAlign: 'center',
-                        boxShadow: isActive ? '0 4px 14px rgba(196,109,130,0.2)' : 'none',
-                        transition: 'all 0.2s'
-                      }}
-                    >
-                      {f.preview ? (
-                        <img
-                          src={f.preview}
-                          alt={f.shortName}
-                          style={{
-                            width: '100%',
-                            aspectRatio: '9/16',
-                            objectFit: 'cover',
-                            borderRadius: '8px',
-                            marginBottom: '6px',
-                            display: 'block'
-                          }}
-                        />
-                      ) : (
-                        <div style={{
-                          width: '100%',
-                          aspectRatio: '9/16',
-                          borderRadius: '8px',
-                          marginBottom: '6px',
-                          backgroundColor: '#fce8ed',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          color: '#c46d82',
-                          fontSize: '0.8rem'
-                        }}>
-                          ภาพต้นฉบับ
-                        </div>
-                      )}
-                      <div style={{ fontSize: '0.8rem', fontWeight: isActive ? '700' : '500', color: isActive ? '#c46d82' : '#666' }}>
-                        {f.shortName}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
+            {/* Subtle Decorative Divider */}
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '12px', marginBottom: '28px' }}>
+              <span style={{ height: '1px', width: '48px', backgroundColor: '#f0c4cf' }} />
+              <span style={{ color: '#e8a8b8', fontSize: '0.9rem' }}>♥</span>
+              <span style={{ height: '1px', width: '48px', backgroundColor: '#f0c4cf' }} />
+            </div>
+
+            <div style={{ textAlign: 'left', marginBottom: '10px', fontSize: '0.88rem', fontWeight: '600', color: '#88686e', paddingLeft: '4px' }}>
+              กรุณาใส่ชื่อของคุณเพื่อเริ่มต้น
             </div>
 
             <input 
@@ -703,230 +767,552 @@ const PhotoBooth = () => {
               value={name} 
               onChange={e => setName(e.target.value)} 
               placeholder="พิมพ์ชื่อของคุณ..." 
-              style={{ width: '100%', padding: '16px', borderRadius: '14px', border: '2px solid #f0c4cf', fontSize: '1.1rem', textAlign: 'center', marginBottom: '20px', outline: 'none', boxSizing: 'border-box' }}
+              style={{ width: '100%', minHeight: '54px', padding: '14px 16px', borderRadius: '14px', border: '2px solid #f0c4cf', fontSize: '1.08rem', textAlign: 'center', marginBottom: '18px', outline: 'none', boxSizing: 'border-box', backgroundColor: '#fffbfc', color: '#4a3038' }}
               onKeyDown={(e) => e.key === 'Enter' && name.trim() && setStep('select')}
             />
             <button 
               onClick={() => name.trim() && setStep('select')}
               style={{ 
                 width: '100%', 
-                padding: '16px', 
+                minHeight: '54px',
+                padding: '15px', 
                 background: 'linear-gradient(135deg, #e8a8b8 0%, #c46d82 100%)', 
                 color: '#fff', 
                 border: 'none', 
                 borderRadius: '14px', 
-                fontSize: '1.1rem', 
+                fontSize: '1.08rem', 
                 fontWeight: '600',
-                cursor: 'pointer', 
+                cursor: name.trim() ? 'pointer' : 'not-allowed', 
                 opacity: name.trim() ? 1 : 0.5,
                 boxShadow: '0 6px 20px rgba(196,109,130,0.3)',
                 transition: 'all 0.2s'
               }}
               disabled={!name.trim()}
             >
-              เปิดกล้องถ่ายรูปโฟโต้บูธ 📸
+              เริ่มใช้งานโฟโต้บูธ 📸
             </button>
           </motion.div>
         )}
 
-        {/* STEP 2: SELECT */}
-        {step === 'select' && (
-          <motion.div initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }}>
-            <h2 style={{ textAlign: 'center', marginBottom: '24px', color: '#4a3038' }}>
-              สวัสดีคุณ <span style={{ color: '#c46d82' }}>{name}</span><br/>
-              <span style={{ fontSize: '0.95rem', color: '#88686e', fontWeight: 'normal' }}>
-                เลือกสิ่งที่คุณต้องการฝากไว้ให้บ่าวสาว
-              </span>
-            </h2>
-            
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-              <button 
-                onClick={() => setStep('photo')} 
-                style={{ 
-                  display: 'flex', 
-                  alignItems: 'center', 
-                  padding: '20px', 
-                  borderRadius: '16px', 
-                  border: '2px solid #f0c4cf', 
-                  backgroundColor: '#fff5f7', 
-                  cursor: 'pointer', 
-                  gap: '16px',
-                  boxShadow: '0 4px 15px rgba(196,109,130,0.12)',
-                  textAlign: 'left'
-                }}
-              >
-                <div style={{ background: 'linear-gradient(135deg, #e8a8b8 0%, #c46d82 100%)', padding: '14px', borderRadius: '50%', color: '#fff' }}>
-                  <Camera size={28} />
-                </div>
-                <div style={{ flex: 1 }}>
-                  <h3 style={{ margin: '0 0 4px 0', color: '#c46d82', fontSize: '1.15rem' }}>
-                    ถ่ายรูปพร้อมกรอบแต่งงาน
-                  </h3>
-                  <p style={{ margin: 0, fontSize: '0.85rem', color: '#666' }}>
-                    {photos.length > 0 ? `ถ่ายแล้ว ${photos.length} รูป (กดเพื่อถ่ายเพิ่ม)` : 'เลือกกรอบซุ้มโค้ง หรือโมเดิร์นสตูดิโอได้'}
-                  </p>
-                </div>
-                {photos.length > 0 && <CheckCircle color="#c46d82" size={24} />}
-              </button>
-
-              <button 
-                onClick={() => setStep('audio')} 
-                style={{ 
-                  display: 'flex', 
-                  alignItems: 'center', 
-                  padding: '20px', 
-                  borderRadius: '16px', 
-                  border: '2px solid #eee', 
-                  backgroundColor: '#fff', 
-                  cursor: 'pointer', 
-                  gap: '16px',
-                  textAlign: 'left'
-                }}
-              >
-                <div style={{ backgroundColor: '#fce8ed', padding: '14px', borderRadius: '50%', color: '#c46d82' }}>
-                  <Mic size={28} />
-                </div>
-                <div style={{ flex: 1 }}>
-                  <h3 style={{ margin: '0 0 4px 0', color: '#4a3038', fontSize: '1.15rem' }}>
-                    อัดเสียงอวยพร (เทปคาสเซ็ท)
-                  </h3>
-                  <p style={{ margin: 0, fontSize: '0.85rem', color: '#666' }}>
-                    {audioBlob ? 'บันทึกเสียงเรียบร้อยแล้ว (กดเพื่ออัดใหม่)' : 'ฝากข้อความเสียงซึ้งๆ หรือคำอวยพร'}
-                  </p>
-                </div>
-                {audioBlob && <CheckCircle color="#c46d82" size={24} />}
-              </button>
-            </div>
-
-            {/* PREVIEW OF READY MEDIA */}
-            {(photos.length > 0 || audioBlob) && (
-              <div style={{ marginTop: '24px', padding: '16px', backgroundColor: '#fff8fa', borderRadius: '16px', border: '1px dashed #f0c4cf' }}>
-                <h4 style={{ margin: '0 0 12px 0', textAlign: 'center', color: '#c46d82', fontSize: '0.95rem' }}>
-                  ความทรงจำของคุณที่พร้อมส่ง ({photos.length} รูป)
-                </h4>
-                
-                {photos.length > 0 && (
-                  <div style={{ display: 'flex', gap: '10px', overflowX: 'auto', paddingBottom: '8px', marginBottom: audioPreviewUrl ? '12px' : '0' }}>
-                    {photos.map((p, idx) => (
-                      <div key={idx} style={{ position: 'relative', flexShrink: 0 }}>
-                        <img 
-                          src={p.preview} 
-                          alt={`preview-${idx}`} 
-                          style={{ height: '90px', aspectRatio: '9/16', objectFit: 'cover', borderRadius: '8px', border: '2px solid #fff', boxShadow: '0 3px 8px rgba(0,0,0,0.15)' }} 
-                        />
-                        <button 
-                          onClick={() => removePhoto(idx)} 
-                          style={{ position: 'absolute', top: '-6px', right: '-6px', backgroundColor: '#e11d48', color: '#fff', border: 'none', borderRadius: '50%', width: '22px', height: '22px', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}
-                        >
-                          <Trash2 size={12} />
-                        </button>
-                      </div>
-                    ))}
-                  </div>
+        {/* STEP 2: SELECT (Compact single-screen mobile layout when media is ready) */}
+        {step === 'select' && (() => {
+          const hasMedia = photos.length > 0 || boothPhotos.length > 0 || Boolean(audioBlob);
+          return (
+            <motion.div initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }}>
+              <h2 style={{ textAlign: 'center', margin: hasMedia ? '0 0 12px 0' : '0 0 22px 0', color: '#4a3038', fontSize: hasMedia ? '1.15rem' : '1.4rem', lineHeight: '1.3' }}>
+                สวัสดีคุณ <span style={{ color: '#c46d82' }}>{name}</span>
+                {!hasMedia && (
+                  <>
+                    <br />
+                    <span style={{ fontSize: '0.92rem', color: '#88686e', fontWeight: 'normal' }}>
+                      เลือกสิ่งที่คุณต้องการฝากไว้ให้บ่าวสาว
+                    </span>
+                  </>
                 )}
-                
-                {audioPreviewUrl && (
-                  <audio src={audioPreviewUrl} controls style={{ width: '100%', height: '36px' }}></audio>
-                )}
-              </div>
-            )}
+              </h2>
 
-            {(photos.length > 0 || audioBlob) && (
-              <button 
-                onClick={handleSubmit} 
-                style={{ 
-                  width: '100%', 
-                  padding: '16px', 
-                  background: 'linear-gradient(135deg, #e8a8b8 0%, #c46d82 100%)', 
-                  color: '#fff', 
-                  border: 'none', 
-                  borderRadius: '14px', 
-                  fontSize: '1.1rem', 
-                  fontWeight: '600',
-                  cursor: 'pointer', 
-                  marginTop: '20px', 
-                  display: 'flex', 
-                  alignItems: 'center', 
-                  justifyContent: 'center', 
-                  gap: '10px', 
-                  boxShadow: '0 6px 20px rgba(196,109,130,0.3)' 
-                }}
-              >
-                <Send size={20} /> ส่งความทรงจำให้บ่าวสาว &amp; บันทึกรูปภาพ
-              </button>
-            )}
-          </motion.div>
-        )}
-
-        {/* STEP 3: PHOTO BOOTH CAMERA */}
-        {step === 'photo' && (
-          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} style={{ textAlign: 'center' }}>
-            
-            {/* Header info */}
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
-              <div style={{ textAlign: 'left' }}>
-                <h3 style={{ margin: 0, fontSize: '1.2rem', color: '#c46d82' }}>📸 ถ่ายรูปโฟโต้บูธ</h3>
-                <span style={{ fontSize: '0.8rem', color: '#88686e' }}>เห็นกรอบรูปก่อนถ่ายจริง</span>
-              </div>
-              <span style={{ backgroundColor: '#fce8ed', color: '#c46d82', padding: '6px 14px', borderRadius: '20px', fontSize: '0.85rem', fontWeight: 'bold', border: '1px solid #f0c4cf' }}>
-                {photos.length} / {MAX_PHOTOS}
-              </span>
-            </div>
-
-            {/* Frame Selector Tabs */}
-            <div style={{ display: 'flex', gap: '8px', marginBottom: '12px', overflowX: 'auto', paddingBottom: '4px' }}>
-              {FRAMES.map(f => {
-                const isActive = activeFrame.id === f.id;
-                return (
+              {hasMedia ? (
+                /* Compact 1-row action buttons when media already exists */
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', marginBottom: '12px' }}>
                   <button
-                    key={f.id}
-                    onClick={() => setActiveFrame(f)}
+                    onClick={() => setStep('photo_mode')}
                     style={{
-                      flex: 1,
-                      padding: '8px 12px',
-                      borderRadius: '12px',
-                      border: isActive ? '2px solid #c46d82' : '1px solid #f0c4cf',
-                      backgroundColor: isActive ? '#fff0f3' : '#fafafa',
-                      color: isActive ? '#c46d82' : '#88686e',
-                      fontWeight: isActive ? '700' : '500',
-                      fontSize: '0.85rem',
-                      cursor: 'pointer',
-                      whiteSpace: 'nowrap',
-                      transition: 'all 0.2s',
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'center',
-                      gap: '8px'
+                      gap: '7px',
+                      padding: '10px 10px',
+                      borderRadius: '12px',
+                      border: '1.5px solid #f0c4cf',
+                      backgroundColor: '#fff5f7',
+                      color: '#c46d82',
+                      fontSize: '0.84rem',
+                      fontWeight: '600',
+                      cursor: 'pointer'
                     }}
                   >
-                    {f.preview && (
-                      <img 
-                        src={f.preview} 
-                        alt={f.shortName} 
-                        style={{ width: '24px', height: '24px', borderRadius: '4px', objectFit: 'cover', border: '1px solid #eee' }} 
-                      />
-                    )}
-                    <span>{f.name}</span>
+                    <Camera size={16} /> ถ่ายภาพเพิ่ม
                   </button>
-                );
-              })}
+                  <button
+                    onClick={() => setStep('audio')}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: '7px',
+                      padding: '10px 10px',
+                      borderRadius: '12px',
+                      border: '1.5px solid #eee',
+                      backgroundColor: '#fff',
+                      color: '#4a3038',
+                      fontSize: '0.84rem',
+                      fontWeight: '600',
+                      cursor: 'pointer'
+                    }}
+                  >
+                    <Mic size={16} color="#c46d82" /> {audioBlob ? 'อัดเสียงใหม่' : 'อัดเสียงอวยพร'}
+                  </button>
+                </div>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+                  <button 
+                    onClick={() => setStep('photo_mode')} 
+                    style={{ 
+                      display: 'flex', 
+                      alignItems: 'center', 
+                      padding: '20px', 
+                      borderRadius: '16px', 
+                      border: '2px solid #f0c4cf', 
+                      backgroundColor: '#fff5f7', 
+                      cursor: 'pointer', 
+                      gap: '16px',
+                      boxShadow: '0 4px 15px rgba(196,109,130,0.12)',
+                      textAlign: 'left'
+                    }}
+                  >
+                    <div style={{ background: 'linear-gradient(135deg, #e8a8b8 0%, #c46d82 100%)', padding: '14px', borderRadius: '50%', color: '#fff' }}>
+                      <Camera size={28} />
+                    </div>
+                    <div style={{ flex: 1 }}>
+                      <h3 style={{ margin: '0 0 4px 0', color: '#c46d82', fontSize: '1.05rem' }}>
+                        ถ่ายภาพ (พร้อมกรอบ / Photobooth 3×1)
+                      </h3>
+                      <p style={{ margin: 0, fontSize: '0.72rem', color: '#88686e', lineHeight: '1.4' }}>
+                        เลือกได้ 2 แบบ: ถ่ายภาพพร้อมกรอบ หรือ Photobooth 3×1
+                      </p>
+                    </div>
+                  </button>
+
+                  <button 
+                    onClick={() => setStep('audio')} 
+                    style={{ 
+                      display: 'flex', 
+                      alignItems: 'center', 
+                      padding: '20px', 
+                      borderRadius: '16px', 
+                      border: '2px solid #eee', 
+                      backgroundColor: '#fff', 
+                      cursor: 'pointer', 
+                      gap: '16px',
+                      textAlign: 'left'
+                    }}
+                  >
+                    <div style={{ backgroundColor: '#fce8ed', padding: '14px', borderRadius: '50%', color: '#c46d82' }}>
+                      <Mic size={28} />
+                    </div>
+                    <div style={{ flex: 1 }}>
+                      <h3 style={{ margin: '0 0 4px 0', color: '#4a3038', fontSize: '1.05rem' }}>
+                        อัดเสียงอวยพร (เทปคาสเซ็ท)
+                      </h3>
+                      <p style={{ margin: 0, fontSize: '0.72rem', color: '#88686e', lineHeight: '1.4' }}>
+                        ฝากข้อความเสียงซึ้งๆ หรือคำอวยพร
+                      </p>
+                    </div>
+                  </button>
+                </div>
+              )}
+
+              {/* PREVIEW OF READY MEDIA */}
+              {hasMedia && (
+                <div style={{ padding: '12px', backgroundColor: '#fff8fa', borderRadius: '16px', border: '1px dashed #f0c4cf' }}>
+                  {/* Framed Photos Preview (Mode 1) */}
+                  {photos.length > 0 && (
+                    <div style={{ marginBottom: boothPhotos.length > 0 || audioPreviewUrl ? '10px' : '0' }}>
+                      <div style={{ fontSize: '0.78rem', fontWeight: '600', color: '#88686e', marginBottom: '6px' }}>
+                        🖼️ ภาพพร้อมกรอบ ({photos.length} รูป)
+                      </div>
+                      <div style={{ display: 'flex', gap: '8px', overflowX: 'auto', paddingBottom: '4px' }}>
+                        {photos.map((p, idx) => (
+                          <div key={idx} style={{ position: 'relative', flexShrink: 0 }}>
+                            <img 
+                              src={p.preview} 
+                              alt={`preview-${idx}`} 
+                              style={{ 
+                                height: '84px', 
+                                aspectRatio: '9/16', 
+                                objectFit: 'cover', 
+                                borderRadius: '8px', 
+                                border: '2px solid #fff', 
+                                boxShadow: '0 3px 8px rgba(0,0,0,0.15)'
+                              }} 
+                            />
+                            <button 
+                              onClick={() => removePhoto(idx)} 
+                              style={{ position: 'absolute', top: '-5px', right: '-5px', backgroundColor: '#e11d48', color: '#fff', border: 'none', borderRadius: '50%', width: '20px', height: '20px', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}
+                            >
+                              <Trash2 size={11} />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Photobooth 3x1 Strip Preview (Compact Side-by-Side for Mobile One-Screen Fit) */}
+                  {boothPhotos.length > 0 && (
+                    <div style={{ marginBottom: audioPreviewUrl ? '10px' : '0' }}>
+                      {boothPhotos.length < 3 ? (
+                        <div style={{ padding: '10px', borderRadius: '12px', backgroundColor: '#fce8ed', border: '1px solid #f0c4cf', textAlign: 'center' }}>
+                          <div style={{ fontSize: '0.82rem', color: '#c46d82', fontWeight: '600', marginBottom: '6px' }}>
+                            🎀 โหมด Photobooth 3×1: ถ่ายแล้ว {boothPhotos.length}/3 ช็อต (อีก {3 - boothPhotos.length} ช็อต)
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setPhotoMode('booth');
+                              setStep('photo');
+                            }}
+                            style={{ padding: '6px 14px', borderRadius: '20px', backgroundColor: '#c46d82', color: '#fff', border: 'none', fontSize: '0.8rem', fontWeight: '600', cursor: 'pointer' }}
+                          >
+                            📸 ถ่ายต่อให้ครบ 3 ช็อต
+                          </button>
+                        </div>
+                      ) : (
+                        <div style={{ padding: '12px', borderRadius: '14px', backgroundColor: '#ffffff', border: '1.5px solid #f0c4cf', boxShadow: '0 4px 14px rgba(196,109,130,0.08)' }}>
+                          {isGeneratingStrip ? (
+                            <div style={{ padding: '30px 0', textAlign: 'center', color: '#c46d82', fontSize: '0.88rem' }}>⏳ กำลังจัดเรียงภาพ 3×1...</div>
+                          ) : stripResult?.previewUrl && (
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                              {/* Left: 3x1 Strip Preview scaled to fit 1 screen */}
+                              <img
+                                src={stripResult.previewUrl}
+                                alt="3x1 Wedding Photo Strip Preview"
+                                style={{ height: '245px', width: 'auto', borderRadius: '10px', boxShadow: '0 6px 18px rgba(196,109,130,0.22)', display: 'block', flexShrink: 0 }}
+                              />
+
+                              {/* Right: Wedding Theme Color Switcher + Export Controls */}
+                              <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: '7px', textAlign: 'left' }}>
+                                <div style={{ fontSize: '0.8rem', fontWeight: '700', color: '#c46d82' }}>
+                                  🎨 เลือกสีธีมงานแต่ง
+                                </div>
+
+                                <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
+                                  {STRIP_THEMES.map((t) => {
+                                    const active = stripThemeId === t.id;
+                                    return (
+                                      <button
+                                        key={t.id}
+                                        type="button"
+                                        onClick={() => setStripThemeId(t.id)}
+                                        style={{
+                                          padding: '5px 9px',
+                                          borderRadius: '10px',
+                                          fontSize: '0.75rem',
+                                          fontWeight: active ? '700' : '500',
+                                          border: active ? '1.5px solid #c46d82' : '1px solid #f0c4cf',
+                                          backgroundColor: active ? '#c46d82' : '#fff5f7',
+                                          color: active ? '#fff' : '#5c4334',
+                                          cursor: 'pointer',
+                                          textAlign: 'left',
+                                          display: 'flex',
+                                          alignItems: 'center',
+                                          gap: '8px'
+                                        }}
+                                      >
+                                        <span
+                                          style={{
+                                            width: '14px',
+                                            height: '14px',
+                                            borderRadius: '50%',
+                                            backgroundColor: t.swatch,
+                                            border: active ? '1.5px solid rgba(255,255,255,0.9)' : '1.5px solid rgba(122,89,72,0.28)',
+                                            flexShrink: 0,
+                                            display: 'inline-block'
+                                          }}
+                                        />
+                                        <span>{t.label}</span>
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+
+                                <button
+                                  type="button"
+                                  onClick={handleDownloadStrip}
+                                  style={{ padding: '9px 10px', borderRadius: '10px', background: 'linear-gradient(135deg, #e8a8b8 0%, #c46d82 100%)', color: '#fff', border: 'none', fontSize: '0.8rem', fontWeight: '600', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '5px', boxShadow: '0 3px 10px rgba(196,109,130,0.25)' }}
+                                >
+                                  <Download size={14} /> บันทึกภาพ 3×1
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={handleShareStrip}
+                                  style={{ padding: '8px 10px', borderRadius: '10px', backgroundColor: '#fff5f7', color: '#c46d82', border: '1.5px solid #e8a8b8', fontSize: '0.8rem', fontWeight: '600', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '5px' }}
+                                >
+                                  <Share2 size={14} /> แชร์ภาพ 3×1
+                                </button>
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                  
+                  {audioPreviewUrl && (
+                    <audio src={audioPreviewUrl} controls style={{ width: '100%', height: '34px' }}></audio>
+                  )}
+                </div>
+              )}
+
+              {(photos.length > 0 || stripResult?.blob || audioBlob) && (
+                <button 
+                  onClick={handleSubmit} 
+                  style={{ 
+                    width: '100%', 
+                    padding: '14px', 
+                    background: 'linear-gradient(135deg, #e8a8b8 0%, #c46d82 100%)', 
+                    color: '#fff', 
+                    border: 'none', 
+                    borderRadius: '14px', 
+                    fontSize: '1.02rem', 
+                    fontWeight: '600',
+                    cursor: 'pointer', 
+                    marginTop: '12px', 
+                    display: 'flex', 
+                    alignItems: 'center', 
+                    justifyContent: 'center', 
+                    gap: '8px', 
+                    boxShadow: '0 6px 20px rgba(196,109,130,0.3)' 
+                  }}
+                >
+                  <Send size={18} /> ส่งความทรงจำให้บ่าวสาว
+                </button>
+              )}
+            </motion.div>
+          );
+        })()}
+
+        {/* STEP 2.5: CHOOSE PHOTO MODE (1. ถ่ายภาพพร้อมกรอบ / 2. ถ่ายภาพแบบ Photobooth) */}
+        {step === 'photo_mode' && (
+          <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }}>
+            <div style={{ textAlign: 'center', marginBottom: '22px' }}>
+              <span style={{ display: 'inline-block', padding: '5px 14px', borderRadius: '20px', backgroundColor: '#fce8ed', color: '#c46d82', fontSize: '0.78rem', fontWeight: '700', letterSpacing: '1px', marginBottom: '8px' }}>
+                CHOOSE STYLE
+              </span>
+              <h2 style={{ margin: '0 0 6px 0', color: '#4a3038', fontSize: '1.4rem' }}>
+                เลือกแบบการถ่ายภาพ
+              </h2>
+              <p style={{ margin: 0, fontSize: '0.78rem', color: '#88686e' }}>
+                เลือกสไตล์ที่คุณชอบ (ถ่ายได้ทั้ง 2 แบบเลยครับ!)
+              </p>
             </div>
 
-            {/* Viewfinder: 9:16 Aspect Ratio with Live Frame Overlay */}
-            <div 
-              style={{ 
-                position: 'relative', 
-                width: '100%', 
-                maxWidth: '340px', 
-                aspectRatio: '9/16', 
-                maxHeight: '62vh', 
-                backgroundColor: '#000', 
-                borderRadius: '20px', 
-                overflow: 'hidden', 
-                margin: '0 auto 14px',
-                boxShadow: '0 12px 35px rgba(0,0,0,0.25)' 
-              }}
-            >
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+              {/* Option 1: ถ่ายภาพพร้อมกรอบ */}
+              <button
+                type="button"
+                onClick={() => {
+                  setPhotoMode('frame');
+                  if (!activeFrame?.src) setActiveFrame(FRAMES[0]);
+                  setStep('photo');
+                }}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '16px',
+                  padding: '20px 18px',
+                  borderRadius: '18px',
+                  border: '2px solid #f0c4cf',
+                  backgroundColor: '#fff',
+                  cursor: 'pointer',
+                  textAlign: 'left',
+                  boxShadow: '0 6px 20px rgba(196,109,130,0.1)',
+                  transition: 'all 0.2s'
+                }}
+              >
+                <div style={{
+                  width: '58px',
+                  height: '58px',
+                  borderRadius: '16px',
+                  background: 'linear-gradient(135deg, #fce8ed 0%, #f5cbd6 100%)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  fontSize: '1.75rem',
+                  flexShrink: 0,
+                  border: '1px solid #f0c4cf'
+                }}>
+                  🖼️
+                </div>
+                <div style={{ flex: 1 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginBottom: '4px' }}>
+                    <h3 style={{ margin: 0, color: '#c46d82', fontSize: '1.04rem' }}>
+                      1. ถ่ายภาพพร้อมกรอบ
+                    </h3>
+                    {photos.length > 0 && (
+                      <span style={{ fontSize: '0.68rem', backgroundColor: '#fce8ed', color: '#c46d82', padding: '2px 8px', borderRadius: '10px', fontWeight: '700' }}>
+                        ถ่ายแล้ว {photos.length} รูป
+                      </span>
+                    )}
+                  </div>
+                  <p style={{ margin: 0, fontSize: '0.72rem', color: '#88686e', lineHeight: '1.45' }}>
+                    ถ่ายภาพแนวตั้ง 9:16 พร้อมกรอบซุ้มโค้ง หรือ โมเดิร์นสตูดิโอ เหมาะแชร์ลง IG Story
+                  </p>
+                </div>
+              </button>
+
+              {/* Option 2: ถ่ายภาพแบบ Photobooth (3x1) */}
+              <button
+                type="button"
+                onClick={() => {
+                  setPhotoMode('booth');
+                  setStep('photo');
+                }}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '16px',
+                  padding: '20px 18px',
+                  borderRadius: '18px',
+                  border: '2px solid #e8a8b8',
+                  background: 'linear-gradient(135deg, #fff5f8 0%, #fdebf0 100%)',
+                  cursor: 'pointer',
+                  textAlign: 'left',
+                  boxShadow: '0 6px 20px rgba(196,109,130,0.16)',
+                  transition: 'all 0.2s'
+                }}
+              >
+                <div style={{
+                  width: '58px',
+                  height: '58px',
+                  borderRadius: '16px',
+                  background: 'linear-gradient(135deg, #e8a8b8 0%, #c46d82 100%)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  fontSize: '1.75rem',
+                  flexShrink: 0,
+                  color: '#fff',
+                  boxShadow: '0 4px 12px rgba(196,109,130,0.3)'
+                }}>
+                  🎀
+                </div>
+                <div style={{ flex: 1 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginBottom: '4px' }}>
+                    <h3 style={{ margin: 0, color: '#c46d82', fontSize: '1.04rem' }}>
+                      2. ถ่ายภาพแบบ Photobooth
+                    </h3>
+                    <span style={{ fontSize: '0.68rem', backgroundColor: '#c46d82', color: '#fff', padding: '2px 8px', borderRadius: '10px', fontWeight: '700' }}>
+                      3×1 ธีมงานแต่ง
+                    </span>
+                  </div>
+                  <p style={{ margin: 0, fontSize: '0.72rem', color: '#88686e', lineHeight: '1.45' }}>
+                    {boothPhotos.length > 0
+                      ? `ถ่ายแล้ว ${boothPhotos.length}/3 ช็อต • จัดลงแผ่นฟิล์ม 3×1 เลือกสีธีมงานแต่งได้ 4 สี`
+                      : 'ถ่าย 3 ช็อต สไตล์ตู้สติ๊กเกอร์ จัดลงแผ่นฟิล์ม 3×1 เลือกสีธีมงานแต่งได้ 4 สี'}
+                  </p>
+                </div>
+              </button>
+            </div>
+          </motion.div>
+        )}
+
+        {/* STEP 3: PHOTO BOOTH CAMERA (100dvh Single-Screen Mobile Fit) */}
+        {step === 'photo' && (
+          <motion.div 
+            initial={{ opacity: 0 }} 
+            animate={{ opacity: 1 }} 
+            style={{ textAlign: 'center', display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}
+          >
+            
+            {/* Compact Single-Line Header with Back + Title + Counter */}
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px', gap: '8px', flexShrink: 0 }}>
+              <button 
+                onClick={() => setStep('photo_mode')}
+                style={{ background: 'none', border: 'none', display: 'inline-flex', alignItems: 'center', gap: '4px', color: '#c46d82', cursor: 'pointer', padding: '4px 2px', fontSize: '0.88rem', fontWeight: '600', flexShrink: 0 }}
+              >
+                <ArrowLeft size={17} /> กลับ
+              </button>
+              <h3 style={{ margin: 0, fontSize: '0.98rem', color: '#4a3038', fontWeight: '700', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                {photoMode === 'booth' ? '🎀 Photobooth 3×1' : '🖼️ ถ่ายภาพพร้อมกรอบ'}
+              </h3>
+              <span style={{ backgroundColor: '#fce8ed', color: '#c46d82', padding: '4px 10px', borderRadius: '16px', fontSize: '0.78rem', fontWeight: 'bold', border: '1px solid #f0c4cf', whiteSpace: 'nowrap', flexShrink: 0 }}>
+                {photoMode === 'booth' ? `${boothPhotos.length}/${MAX_BOOTH_SHOTS}` : `${photos.length}/${MAX_PHOTOS}`}
+              </span>
+            </div>
+
+            {/* Mode-Specific Top Selector: Frame Tabs (Mode 1) OR Pink Strip Tone Pills (Mode 2) */}
+            {photoMode === 'frame' ? (
+              <div style={{ display: 'flex', gap: '6px', marginBottom: '6px', overflowX: 'auto', scrollbarWidth: 'none', flexShrink: 0 }}>
+                {FRAMES.map(f => {
+                  const isActive = activeFrame.id === f.id;
+                  return (
+                    <button
+                      key={f.id}
+                      onClick={() => setActiveFrame(f)}
+                      style={{
+                        flex: 1,
+                        padding: '6px 10px',
+                        borderRadius: '10px',
+                        border: isActive ? '2px solid #c46d82' : '1px solid #f0c4cf',
+                        backgroundColor: isActive ? '#fff0f3' : '#fafafa',
+                        color: isActive ? '#c46d82' : '#88686e',
+                        fontWeight: isActive ? '700' : '500',
+                        fontSize: '0.78rem',
+                        cursor: 'pointer',
+                        whiteSpace: 'nowrap',
+                        transition: 'all 0.2s',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: '6px'
+                      }}
+                    >
+                      {f.preview && (
+                        <img 
+                          src={f.preview} 
+                          alt={f.shortName} 
+                          style={{ width: '18px', height: '18px', borderRadius: '4px', objectFit: 'cover', border: '1px solid #eee' }} 
+                        />
+                      )}
+                      <span>{f.shortName}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            ) : (
+              <div style={{ display: 'flex', gap: '6px', marginBottom: '6px', justifyContent: 'center', flexWrap: 'wrap', flexShrink: 0 }}>
+                {STRIP_THEMES.map((t) => {
+                  const active = stripThemeId === t.id;
+                  return (
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={() => setStripThemeId(t.id)}
+                      style={{
+                        padding: '5px 10px',
+                        borderRadius: '18px',
+                        fontSize: '0.76rem',
+                        fontWeight: active ? '700' : '500',
+                        border: active ? '1.5px solid #c46d82' : '1px solid #f0c4cf',
+                        backgroundColor: active ? '#c46d82' : '#fff5f7',
+                        color: active ? '#fff' : '#88686e',
+                        cursor: 'pointer'
+                      }}
+                    >
+                      {t.label}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            {/* Flex-Adaptive Viewfinder Wrapper: auto-scales to fit remaining height in 100dvh */}
+            <div style={{ flex: 1, minHeight: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', width: '100%', margin: '2px 0 6px' }}>
+              <div 
+                style={{ 
+                  position: 'relative', 
+                  height: photoMode === 'frame' ? '100%' : 'auto',
+                  width: photoMode === 'frame' ? 'auto' : '100%',
+                  maxWidth: '100%', 
+                  maxHeight: '100%',
+                  aspectRatio: photoMode === 'frame' ? '9/16' : '4/3', 
+                  backgroundColor: '#000', 
+                  borderRadius: '16px', 
+                  overflow: 'hidden', 
+                  boxShadow: '0 8px 24px rgba(0,0,0,0.22)'
+                }}
+              >
               {/* Live Video Feed */}
               <video 
                 ref={videoRef} 
@@ -964,8 +1350,8 @@ const PhotoBooth = () => {
                 />
               )}
 
-              {/* Real-time Wedding Frame Overlay (Never Mirrored) */}
-              {activeFrame && activeFrame.src && (
+              {/* Real-time Wedding Frame Overlay (Only in Framed Mode) */}
+              {photoMode === 'frame' && activeFrame && activeFrame.src && (
                 <img 
                   src={activeFrame.src} 
                   alt="Wedding Frame" 
@@ -1046,21 +1432,23 @@ const PhotoBooth = () => {
                 </button>
               </div>
             </div>
+            </div>
 
             {/* Hidden canvas for compositing */}
             <canvas ref={canvasRef} style={{ display: 'none' }} />
 
-            {/* Color Filter Selector (Horizontal Scroll with TikTok Beauty Options) */}
+            {/* Color Filter Selector (Compact Horizontal Scroll) */}
             <div style={{ 
               display: 'flex', 
               overflowX: 'auto', 
-              gap: '8px', 
-              padding: '4px 16px 10px', 
-              marginBottom: '14px', 
+              gap: '6px', 
+              padding: '2px 2px 4px', 
+              marginBottom: '6px', 
               justifyContent: 'flex-start',
               WebkitOverflowScrolling: 'touch',
               scrollbarWidth: 'none',
-              maxWidth: '100%'
+              maxWidth: '100%',
+              flexShrink: 0
             }}>
               {FILTERS.map(filter => {
                 const isSelected = activeFilter.name === filter.name;
@@ -1069,17 +1457,17 @@ const PhotoBooth = () => {
                     key={filter.name}
                     onClick={() => setActiveFilter(filter)}
                     style={{ 
-                      padding: '7px 14px', 
-                      borderRadius: '20px', 
+                      padding: '5px 11px', 
+                      borderRadius: '18px', 
                       border: '1px solid',
                       borderColor: isSelected ? '#c46d82' : '#f0c4cf',
                       backgroundColor: isSelected ? '#c46d82' : '#fff',
                       color: isSelected ? '#fff' : '#666',
                       cursor: 'pointer',
                       whiteSpace: 'nowrap',
-                      fontSize: '0.82rem',
+                      fontSize: '0.75rem',
                       fontWeight: isSelected ? '600' : '400',
-                      boxShadow: isSelected ? '0 4px 12px rgba(196, 109, 130, 0.3)' : '0 1px 3px rgba(0,0,0,0.05)',
+                      boxShadow: isSelected ? '0 3px 8px rgba(196, 109, 130, 0.25)' : 'none',
                       transition: 'all 0.2s ease',
                       flexShrink: 0
                     }}
@@ -1090,7 +1478,68 @@ const PhotoBooth = () => {
               })}
             </div>
 
-            {/* Big Shutter Button + Upload from Gallery */}
+            {/* Compact Thumbnails Row */}
+            {photoMode === 'booth' ? (
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '6px', marginBottom: '6px', flexShrink: 0 }}>
+                {[0, 1, 2].map((slotIdx) => {
+                  const shot = boothPhotos[slotIdx];
+                  return (
+                    <div
+                      key={slotIdx}
+                      style={{
+                        position: 'relative',
+                        height: '44px',
+                        borderRadius: '8px',
+                        border: shot ? '1.5px solid #c46d82' : '1px dashed #f0c4cf',
+                        backgroundColor: '#fff5f7',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        overflow: 'hidden'
+                      }}
+                    >
+                      {shot ? (
+                        <>
+                          <img src={shot.preview} alt={`booth-${slotIdx + 1}`} style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
+                          <button
+                            onClick={() => removeBoothPhoto(slotIdx)}
+                            style={{ position: 'absolute', top: '2px', right: '2px', backgroundColor: '#e11d48', color: '#fff', border: 'none', borderRadius: '50%', width: '18px', height: '18px', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', padding: 0 }}
+                          >
+                            <Trash2 size={10} />
+                          </button>
+                        </>
+                      ) : (
+                        <span style={{ fontSize: '0.72rem', color: '#c46d82', fontWeight: '600' }}>
+                          ช็อต {slotIdx + 1}
+                        </span>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            ) : (
+              photos.length > 0 && (
+                <div style={{ display: 'flex', gap: '6px', overflowX: 'auto', paddingBottom: '4px', marginBottom: '6px', scrollbarWidth: 'none', flexShrink: 0 }}>
+                  {photos.map((p, idx) => (
+                    <div key={idx} style={{ position: 'relative', flexShrink: 0 }}>
+                      <img 
+                        src={p.preview} 
+                        alt={`pic-${idx}`} 
+                        style={{ height: '46px', aspectRatio: '9/16', objectFit: 'cover', borderRadius: '6px', border: '1.5px solid #f0c4cf', display: 'block' }} 
+                      />
+                      <button 
+                        onClick={() => removePhoto(idx)} 
+                        style={{ position: 'absolute', top: '-3px', right: '-3px', backgroundColor: '#e11d48', color: '#fff', border: 'none', borderRadius: '50%', width: '16px', height: '16px', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', padding: 0 }}
+                      >
+                        <Trash2 size={9} />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )
+            )}
+
+            {/* Bottom Controls Bar: [ Album ]  [ Shutter ]  [ Done / Send ] — Always Visible in 1 Screen */}
             <input 
               ref={fileInputRef} 
               type="file" 
@@ -1098,80 +1547,73 @@ const PhotoBooth = () => {
               style={{ display: 'none' }} 
               onChange={handleFileUpload} 
             />
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '20px', margin: '0 auto 16px' }}>
-              <button
-                type="button"
-                onClick={() => fileInputRef.current?.click()}
-                disabled={photos.length >= MAX_PHOTOS}
-                style={{
-                  width: '50px',
-                  height: '50px',
-                  borderRadius: '50%',
-                  backgroundColor: '#fff',
-                  border: '1.5px solid #f0c4cf',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  cursor: photos.length >= MAX_PHOTOS ? 'not-allowed' : 'pointer',
-                  boxShadow: '0 4px 12px rgba(196,109,130,0.12)',
-                  transition: 'transform 0.1s'
-                }}
-                title="เลือกรูปจากเครื่อง/อัลบั้มมาใส่กรอบ"
-              >
-                <ImageIcon size={22} color="#c46d82" />
-              </button>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr auto 1fr', alignItems: 'center', gap: '10px', flexShrink: 0, paddingTop: '2px' }}>
+              <div style={{ display: 'flex', justifyContent: 'flex-start' }}>
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  disabled={photoMode === 'booth' ? boothPhotos.length >= MAX_BOOTH_SHOTS : photos.length >= MAX_PHOTOS}
+                  style={{
+                    width: '44px',
+                    height: '44px',
+                    borderRadius: '50%',
+                    backgroundColor: '#fff5f7',
+                    border: '1.5px solid #f0c4cf',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    cursor: (photoMode === 'booth' ? boothPhotos.length >= MAX_BOOTH_SHOTS : photos.length >= MAX_PHOTOS) ? 'not-allowed' : 'pointer'
+                  }}
+                  title="เลือกรูปจากอัลบั้ม"
+                >
+                  <ImageIcon size={20} color="#c46d82" />
+                </button>
+              </div>
 
               <button 
                 onClick={triggerCapture} 
-                disabled={photos.length >= MAX_PHOTOS || countdown !== null}
+                disabled={(photoMode === 'booth' ? boothPhotos.length >= MAX_BOOTH_SHOTS : photos.length >= MAX_PHOTOS) || countdown !== null}
                 style={{ 
-                  width: '76px', 
-                  height: '76px', 
+                  width: '62px', 
+                  height: '62px', 
                   borderRadius: '50%', 
-                  background: photos.length >= MAX_PHOTOS ? '#ccc' : 'linear-gradient(135deg, #f0a8b8 0%, #c46d82 100%)', 
+                  background: (photoMode === 'booth' ? boothPhotos.length >= MAX_BOOTH_SHOTS : photos.length >= MAX_PHOTOS) ? '#ccc' : 'linear-gradient(135deg, #f0a8b8 0%, #c46d82 100%)', 
                   color: '#fff', 
-                  border: '6px solid #fdf0f4', 
-                  boxShadow: '0 6px 20px rgba(196,109,130,0.38)', 
-                  cursor: photos.length >= MAX_PHOTOS ? 'not-allowed' : 'pointer', 
+                  border: '4px solid #fdf0f4', 
+                  boxShadow: '0 4px 16px rgba(196,109,130,0.38)', 
+                  cursor: (photoMode === 'booth' ? boothPhotos.length >= MAX_BOOTH_SHOTS : photos.length >= MAX_PHOTOS) ? 'not-allowed' : 'pointer', 
                   display: 'flex', 
                   alignItems: 'center', 
-                  justifyContent: 'center', 
-                  transition: 'transform 0.1s'
+                  justifyContent: 'center'
                 }}
+                aria-label="ถ่ายภาพ"
               >
-                <Camera size={34} />
+                <Camera size={28} />
               </button>
 
-              <div style={{ width: '50px' }} /> {/* Spacer to keep Shutter centered */}
-            </div>
-
-            {/* Thumbnails of taken photos */}
-            {photos.length > 0 && (
-              <div style={{ display: 'flex', gap: '8px', overflowX: 'auto', padding: '8px 0', borderTop: '1px solid #f0c4cf', marginBottom: '10px' }}>
-                {photos.map((p, idx) => (
-                  <div key={idx} style={{ position: 'relative', flexShrink: 0 }}>
-                    <img 
-                      src={p.preview} 
-                      alt={`pic-${idx}`} 
-                      style={{ width: '56px', height: '90px', objectFit: 'cover', borderRadius: '6px', border: '2px solid #fff', boxShadow: '0 3px 8px rgba(0,0,0,0.2)' }} 
-                    />
-                    <button 
-                      onClick={() => removePhoto(idx)} 
-                      style={{ position: 'absolute', top: '-5px', right: '-5px', backgroundColor: '#e11d48', color: '#fff', border: 'none', borderRadius: '50%', width: '20px', height: '20px', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', padding: 0 }}
-                    >
-                      <Trash2 size={12} />
-                    </button>
-                  </div>
-                ))}
+              <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                <button 
+                  onClick={() => setStep('select')} 
+                  style={{ 
+                    minHeight: '42px',
+                    padding: '0 14px', 
+                    background: 'linear-gradient(135deg, #e8a8b8 0%, #c46d82 100%)', 
+                    color: '#fff', 
+                    border: 'none', 
+                    borderRadius: '22px', 
+                    cursor: 'pointer', 
+                    fontWeight: '600', 
+                    fontSize: '0.84rem', 
+                    boxShadow: '0 4px 12px rgba(196,109,130,0.28)',
+                    whiteSpace: 'nowrap'
+                  }}
+                >
+                  {photoMode === 'booth'
+                    ? (boothPhotos.length >= MAX_BOOTH_SHOTS ? 'ดูภาพ 3×1 ✓' : `เสร็จ (${boothPhotos.length}/3)`)
+                    : `เสร็จสิ้น (${photos.length})`}
+                </button>
               </div>
-            )}
-            
-            <button 
-              onClick={() => setStep('select')} 
-              style={{ width: '100%', padding: '14px', background: 'linear-gradient(135deg, #e8a8b8 0%, #c46d82 100%)', color: '#fff', border: 'none', borderRadius: '12px', cursor: 'pointer', fontWeight: '600', fontSize: '1rem', boxShadow: '0 4px 14px rgba(196,109,130,0.25)' }}
-            >
-              เสร็จสิ้นการถ่ายรูป ({photos.length} รูป)
-            </button>
+            </div>
           </motion.div>
         )}
 
@@ -1258,6 +1700,78 @@ const PhotoBooth = () => {
               ขอบคุณ <strong style={{ color: '#c46d82' }}>{name}</strong> ที่มาร่วมแชร์โมเมนต์พิเศษกับเราครับ 💖
             </p>
             
+            {/* 3x1 PINK PHOTO STRIP EXPORT SECTION ON SUCCESS */}
+            {stripResult?.previewUrl && (
+              <div style={{ backgroundColor: '#fff8fa', border: '1.5px solid #f0c4cf', padding: '16px 12px', borderRadius: '18px', marginBottom: '16px', textAlign: 'center', boxSizing: 'border-box' }}>
+                <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', backgroundColor: '#fce8ed', color: '#c46d82', padding: '5px 14px', borderRadius: '20px', fontSize: '0.84rem', fontWeight: '700', marginBottom: '10px' }}>
+                  🎀 ภาพ Photo Strip 3×1 ของคุณพร้อมแล้ว!
+                </div>
+
+                {/* Wedding Theme Color Switcher */}
+                <div style={{ display: 'flex', justifyContent: 'center', gap: '6px', marginBottom: '12px', flexWrap: 'wrap' }}>
+                  {STRIP_THEMES.map((t) => {
+                    const active = stripThemeId === t.id;
+                    return (
+                      <button
+                        key={t.id}
+                        type="button"
+                        onClick={() => setStripThemeId(t.id)}
+                        style={{
+                          padding: '5px 10px',
+                          borderRadius: '20px',
+                          fontSize: '0.75rem',
+                          fontWeight: active ? '700' : '500',
+                          border: active ? '1.5px solid #c46d82' : '1px solid #f0c4cf',
+                          backgroundColor: active ? '#c46d82' : '#ffffff',
+                          color: active ? '#fff' : '#5c4334',
+                          cursor: 'pointer',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '6px'
+                        }}
+                      >
+                        <span
+                          style={{
+                            width: '12px',
+                            height: '12px',
+                            borderRadius: '50%',
+                            backgroundColor: t.swatch,
+                            border: active ? '1.5px solid rgba(255,255,255,0.9)' : '1.5px solid rgba(122,89,72,0.28)',
+                            flexShrink: 0,
+                            display: 'inline-block'
+                          }}
+                        />
+                        <span>{t.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <img
+                  src={stripResult.previewUrl}
+                  alt="Taii & Toey 3x1 Photo Strip"
+                  style={{ width: '100%', maxWidth: '240px', borderRadius: '14px', boxShadow: '0 10px 28px rgba(196,109,130,0.22)', display: 'block', margin: '0 auto 14px' }}
+                />
+
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+                  <button
+                    type="button"
+                    onClick={handleDownloadStrip}
+                    style={{ padding: '11px 12px', borderRadius: '12px', background: 'linear-gradient(135deg, #e8a8b8 0%, #c46d82 100%)', color: '#fff', border: 'none', fontSize: '0.86rem', fontWeight: '600', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px', boxShadow: '0 4px 12px rgba(196,109,130,0.28)' }}
+                  >
+                    <Download size={15} /> บันทึกภาพ 3×1
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleShareStrip}
+                    style={{ padding: '11px 12px', borderRadius: '12px', backgroundColor: '#ffffff', color: '#c46d82', border: '1.5px solid #c46d82', fontSize: '0.86rem', fontWeight: '600', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}
+                  >
+                    <Share2 size={15} /> แชร์ภาพ 3×1
+                  </button>
+                </div>
+              </div>
+            )}
+
             {/* DOWNLOAD & SHARE CARDS */}
             {photos.length > 0 && (
               <div style={{ backgroundColor: '#fff8fa', border: '1.5px solid #f0c4cf', padding: '14px 10px', borderRadius: '18px', marginBottom: '18px', textAlign: 'center', boxSizing: 'border-box' }}>
@@ -1318,7 +1832,7 @@ const PhotoBooth = () => {
                 }}>
                   {photos.map((p, idx) => (
                     <div key={idx} style={{ display: 'flex', flexDirection: 'column', gap: '7px', minWidth: 0, boxSizing: 'border-box' }}>
-                      <div style={{ position: 'relative', width: '100%', aspectRatio: '9/16', borderRadius: '12px', overflow: 'hidden', boxShadow: '0 4px 12px rgba(196,109,130,0.12)', border: '2px solid #fff' }}>
+                      <div style={{ position: 'relative', width: '100%', aspectRatio: p.frameName === 'ซุ้มโค้ง' || p.frameName === 'โมเดิร์นสตูดิโอ' ? '9/16' : '4/3', borderRadius: '12px', overflow: 'hidden', boxShadow: '0 4px 12px rgba(196,109,130,0.12)', border: '2px solid #fff' }}>
                         <img 
                           src={p.preview} 
                           alt={`dl-${idx}`} 
@@ -1432,6 +1946,8 @@ const PhotoBooth = () => {
               onClick={() => { 
                 setName(''); 
                 setPhotos([]); 
+                setBoothPhotos([]);
+                setStripResult(null);
                 setAudioBlob(null); 
                 setAudioPreviewUrl(null); 
                 setInsertedRecord(null);
