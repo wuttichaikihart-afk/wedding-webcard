@@ -1689,11 +1689,10 @@ const PhotoBooth = () => {
         {/* STEP 4: AUDIO TAPE (Classic Vintage Wedding Cassette) */}
         {step === 'audio' && (
           <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} style={{ textAlign: 'center' }}>
-            <div style={{ marginBottom: '18px' }}>
-              <span style={{ display: 'inline-block', padding: '4px 12px', borderRadius: '20px', backgroundColor: '#fbf4e8', border: '1px solid #d8be98', color: '#7a5948', fontSize: '0.7rem', fontWeight: '700', letterSpacing: '1.5px', marginBottom: '6px' }}>
+            <div style={{ marginBottom: '16px' }}>
+              <span style={{ display: 'inline-block', padding: '4px 12px', borderRadius: '20px', backgroundColor: '#fbf4e8', border: '1px solid #d8be98', color: '#7a5948', fontSize: '0.7rem', fontWeight: '700', letterSpacing: '1.5px' }}>
                 ANALOG VOICE GUESTBOOK
               </span>
-              <h3 style={{ margin: 0, color: '#5c4334', fontSize: '1.22rem' }}>เทปเสียงอวยพรคลาสสิก</h3>
             </div>
 
             {/* Classic Vintage Cassette Shell */}
