@@ -10,13 +10,16 @@
 
 import React, { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
-import { MessageCircleHeart } from 'lucide-react';
+import { MessageCircleHeart, ChevronDown, ChevronUp } from 'lucide-react';
 import { supabase } from '../supabaseClient'; // การเชื่อมต่อฐานข้อมูล
+
+const INITIAL_SHOW = 3; // จำนวนคำอวยพรที่แสดงเริ่มต้นก่อนกด "แสดงทั้งหมด"
 
 const Guestbook = () => {
   const [messages, setMessages] = useState([]);                       // รายการข้อความทั้งหมด
   const [newMessage, setNewMessage] = useState({ name: '', message: '' }); // ข้อความที่กำลังกรอก
   const [isSubmitting, setIsSubmitting] = useState(false);            // กำลังส่งข้อมูล?
+  const [showAll, setShowAll] = useState(false);                      // แสดงคำอวยพรทั้งหมดหรือไม่
 
   // โหลดข้อความทั้งหมดจาก Supabase (เรียงล่าสุดก่อน)
   const fetchMessages = async () => {
@@ -151,32 +154,61 @@ const Guestbook = () => {
           {/* ==========================================
               รายการข้อความอวยพร
               แสดงอัตโนมัติจากฐานข้อมูล (Realtime)
-              ข้อความใหม่จะแสดงบนสุดโดยไม่ต้อง Refresh
+              ย่อแสดงล่าสุด 3 ข้อความ พร้อมปุ่มกดแสดงทั้งหมด
           ========================================== */}
-          <div style={{ display: 'grid', gap: '20px' }}>
+          <div style={{ display: 'grid', gap: '12px' }}>
             {/* ข้อความแสดงเมื่อยังไม่มีคำอวยพร */}
             {messages.length === 0 && (
               <p style={{ textAlign: 'center', color: 'var(--text-light)' }}>ยังไม่มีข้อความอวยพร มาร่วมเป็นคนแรกที่อวยพรกันเถอะ!</p>
             )}
             {/* การ์ดข้อความแต่ละรายการ */}
-            {messages.map((msg, index) => (
+            {(showAll ? messages : messages.slice(0, INITIAL_SHOW)).map((msg, index) => (
               <motion.div
                 key={msg.id}
                 initial={{ opacity: 0, x: -20 }}
                 animate={{ opacity: 1, x: 0 }}
-                transition={{ duration: 0.5, delay: index > 5 ? 0 : index * 0.1 }}
+                transition={{ duration: 0.4, delay: index > 5 ? 0 : index * 0.08 }}
                 style={{
                   backgroundColor: 'var(--white)',
-                  padding: '20px',
-                  borderRadius: '16px',
+                  padding: '14px 18px',
+                  borderRadius: '14px',
                   boxShadow: 'var(--shadow-sm)',
-                  borderLeft: '4px solid var(--primary)' // ← แถบสีซ้ายของการ์ด
+                  borderLeft: '4px solid var(--primary)'
                 }}
               >
-                <p style={{ fontSize: '1.1rem', marginBottom: '10px' }}>"{msg.message}"</p>
-                <p style={{ color: 'var(--primary-dark)', fontWeight: 500, fontSize: '0.9rem' }}>— {msg.name}</p>
+                <p style={{ fontSize: '0.96rem', marginBottom: '6px', lineHeight: '1.55' }}>"{msg.message}"</p>
+                <p style={{ color: 'var(--primary-dark)', fontWeight: 500, fontSize: '0.84rem', margin: 0 }}>— {msg.name}</p>
               </motion.div>
             ))}
+
+            {/* ปุ่มแสดงคำอวยพรทั้งหมด / ย่อกลับ */}
+            {messages.length > INITIAL_SHOW && (
+              <div style={{ textAlign: 'center', marginTop: '6px' }}>
+                <button
+                  type="button"
+                  onClick={() => setShowAll((prev) => !prev)}
+                  className="btn btn-secondary"
+                  style={{
+                    padding: '10px 22px',
+                    fontSize: '0.9rem',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                    borderRadius: '25px'
+                  }}
+                >
+                  {showAll ? (
+                    <>
+                      ย่อคำอวยพร <ChevronUp size={16} />
+                    </>
+                  ) : (
+                    <>
+                      แสดงคำอวยพรทั้งหมด ({messages.length} ข้อความ) <ChevronDown size={16} />
+                    </>
+                  )}
+                </button>
+              </div>
+            )}
           </div>
 
         </div>

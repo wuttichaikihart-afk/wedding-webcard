@@ -12,7 +12,7 @@
 import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Gift, Copy, CheckCircle, QrCode, Download, X } from 'lucide-react';
-import qrCodeImg from '../assets/IMG_9342.JPG'; // ← เปลี่ยนชื่อไฟล์รูป QR Code ที่นี่
+import qrCodeImg from '../assets/qr_gift.jpg'; // ← เปลี่ยนชื่อไฟล์รูป QR Code ที่นี่
 import config from '../data/config.json';
 
 const GiftRegistry = () => {
@@ -20,15 +20,46 @@ const GiftRegistry = () => {
   const [showQR, setShowQR] = useState(false);   // สถานะเปิด/ปิด Popup QR
 
   // ==========================================
-  // เลขบัญชีธนาคาร
+  // เลขบัญชีธนาคาร (เว้นว่างได้ถ้าใช้ QR Code อย่างเดียว)
   // ==========================================
-  const accountNumber = config.gift?.accountNumber || "281-1-37864-8";
+  const accountNumber = config.gift?.accountNumber || "";
+  const bankName = config.gift?.bankName || "ธนาคารกสิกรไทย (PromptPay)";
+  const accountName = config.gift?.accountName || "น.ส. วราพร ล้วนฤทธิ์";
 
   // ฟังก์ชันคัดลอกเลขบัญชี (ลบขีด - ออกอัตโนมัติ)
   const handleCopy = () => {
     navigator.clipboard.writeText(accountNumber.replace(/-/g, ''));
     setCopied(true);
     setTimeout(() => setCopied(false), 2000); // รีเซ็ตหลัง 2 วินาที
+  };
+
+  // ฟังก์ชันบันทึกรูป QR Code (รองรับ iPhone Save to Photos ผ่าน Share Sheet)
+  const handleDownloadQR = async () => {
+    const isIOS = typeof navigator !== 'undefined' && (
+      /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+      (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+    );
+
+    if (isIOS && navigator.share) {
+      try {
+        const res = await fetch(qrCodeImg);
+        const blob = await res.blob();
+        const file = new File([blob], 'QR_Wedding.jpg', { type: blob.type || 'image/jpeg' });
+        if (!navigator.canShare || navigator.canShare({ files: [file] })) {
+          await navigator.share({ files: [file] });
+          return;
+        }
+      } catch (err) {
+        if (err?.name === 'AbortError') return;
+      }
+    }
+
+    const link = document.createElement('a');
+    link.href = qrCodeImg;
+    link.download = 'QR_Wedding.jpg';
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
   };
 
   // ==========================================
@@ -39,7 +70,9 @@ const GiftRegistry = () => {
   const isWeddingDayReached = new Date().getTime() >= targetDate.getTime();
   
   const displayMode = config.gift?.displayMode || 'auto'; // 'auto' (ถึงวันงาน) | 'always' (แสดงตลอด) | 'hidden' (ซ่อน)
-  const shouldShow = displayMode === 'always' || (displayMode === 'auto' && isWeddingDayReached);
+  const urlParams = new URLSearchParams(window.location.search);
+  const forceShow = import.meta.env.DEV || urlParams.get('gift') === 'true';
+  const shouldShow = forceShow || displayMode === 'always' || (displayMode === 'auto' && isWeddingDayReached);
 
   // ถ้ายังไม่ถึงวันงาน และตั้งค่าเป็น auto ให้ซ่อนส่วนนี้
   if (!shouldShow) {
@@ -91,55 +124,79 @@ const GiftRegistry = () => {
           {/* ==========================================
               ข้อความเกริ่นนำ — แก้ได้ที่นี่
           ========================================== */}
-          <p style={{ marginBottom: '30px', color: 'var(--text-main)' }}>
-            การแสดงความยินดีของทุกท่านคือของขวัญที่ดีที่สุดสำหรับเราสองคน<br />
-            แต่สำหรับท่านที่ประสงค์จะมอบของขวัญเพื่อเป็นทุนเริ่มต้นชีวิตคู่<br />
-            สามารถร่วมแสดงความยินดีได้ตามช่องทางด้านล่างนี้ครับ/ค่ะ
+          <p style={{ marginBottom: '26px', color: 'var(--text-main)', lineHeight: '1.8' }}>
+            หากท่านที่ไม่สามารถมาร่วมได้<br />
+            ผูกแขนออนไลน์ QR ได้เลย 💕 💌 💞<br />
+            🙏 ขออภัยหากมิได้เชิญด้วยตัวเอง 🙏
           </p>
 
           {/* ==========================================
-              กล่องข้อมูลบัญชีธนาคาร
-              แก้ชื่อธนาคาร, เลขบัญชี, ชื่อบัญชีได้ที่นี่
+              กล่องข้อมูลบัญชีธนาคาร + แสดง QR Code ทันที
           ========================================== */}
           <div 
             className="wedding-frame"
             style={{
-              padding: '28px'
+              padding: '24px 20px'
             }}
           >
-            {/* ชื่อธนาคาร — แก้ได้ */}
-            <h4 style={{ fontSize: '1.2rem', marginBottom: '10px' }}>{config.gift?.bankName || "ธนาคารกรุงศรี (Krungsri)"}</h4>
+            {/* ชื่อธนาคาร */}
+            <h4 style={{ fontSize: '1.1rem', marginBottom: '6px' }}>{bankName}</h4>
             
-            {/* เลขบัญชี (ดึงจากตัวแปร accountNumber ด้านบน) */}
-            <p style={{ fontSize: '1.3rem', letterSpacing: '1px', marginBottom: '10px', fontWeight: 500, color: 'var(--primary-dark)' }}>
-              {accountNumber}
-            </p>
+            {/* เลขบัญชี (แสดงเฉพาะเมื่อมีการตั้งค่า) */}
+            {accountNumber && (
+              <p style={{ fontSize: '1.25rem', letterSpacing: '1px', marginBottom: '6px', fontWeight: 500, color: 'var(--primary-dark)' }}>
+                {accountNumber}
+              </p>
+            )}
             
-            {/* ชื่อเจ้าของบัญชี — แก้ได้ที่นี่ */}
-            <p style={{ color: 'var(--text-light)', marginBottom: '25px', fontSize: '0.95rem' }}>
-              ชื่อบัญชี: {config.gift?.accountName || "นาย วุฒิชัย เจิมเกาะ"}
+            {/* ชื่อเจ้าของบัญชี */}
+            <p style={{ color: 'var(--primary-dark)', marginBottom: '18px', fontSize: '1rem', fontWeight: 500 }}>
+              ชื่อบัญชี: {accountName}
             </p>
 
-            {/* ปุ่มคัดลอกเลขบัญชี และแสดง QR Code */}
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
-              <button
-                onClick={handleCopy}
-                className="btn btn-secondary"
-                style={{ padding: '10px', fontSize: '0.9rem' }}
-              >
-                {copied ? (
-                  <><CheckCircle size={18} /> คัดลอกแล้ว</>
-                ) : (
-                  <><Copy size={18} /> คัดลอกเลขบัญชี</>
-                )}
-              </button>
-
-              <button
+            {/* รูป QR Code แสดงเลยไม่ต้องคลิก */}
+            <div style={{ marginBottom: '18px' }}>
+              <img
+                src={qrCodeImg}
+                alt="QR Code โอนเงิน"
                 onClick={() => setShowQR(true)}
+                style={{
+                  width: '100%',
+                  maxWidth: '240px',
+                  height: 'auto',
+                  borderRadius: '14px',
+                  border: '1.5px solid #f0c4cf',
+                  boxShadow: '0 8px 22px rgba(196, 109, 130, 0.14)',
+                  display: 'block',
+                  margin: '0 auto',
+                  cursor: 'pointer'
+                }}
+              />
+            </div>
+
+            {/* ปุ่มคัดลอกเลขบัญชี (ถ้ามีเลขบัญชี) และปุ่มบันทึกภาพ QR Code */}
+            <div style={{ display: 'grid', gridTemplateColumns: accountNumber ? '1fr 1fr' : '1fr', gap: '10px' }}>
+              {accountNumber && (
+                <button
+                  onClick={handleCopy}
+                  className="btn btn-secondary"
+                  style={{ padding: '10px', fontSize: '0.9rem' }}
+                >
+                  {copied ? (
+                    <><CheckCircle size={18} /> คัดลอกแล้ว</>
+                  ) : (
+                    <><Copy size={18} /> คัดลอกเลขบัญชี</>
+                  )}
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={handleDownloadQR}
                 className="btn btn-primary"
-                style={{ padding: '10px', fontSize: '0.9rem' }}
+                style={{ padding: '12px', fontSize: '0.95rem', width: '100%', justifyContent: 'center' }}
               >
-                <QrCode size={18} /> แสดง QR Code
+                <Download size={18} /> บันทึกภาพ QR Code
               </button>
             </div>
           </div>
@@ -217,10 +274,12 @@ const GiftRegistry = () => {
                   }}
                 />
 
-                {/* ชื่อและเลขบัญชีในหน้าต่าง Popup */}
-                <p style={{ fontWeight: 'bold', marginBottom: '5px' }}>{config.gift?.bankName || "ธนาคารกรุงศรี (Krungsri)"}</p>
-                <p style={{ fontWeight: 500, marginBottom: '5px' }}>ชื่อบัญชี: {config.gift?.accountName || "นาย วุฒิชัย เจิมเกาะ"}</p>
-                <p style={{ color: 'var(--text-light)', marginBottom: '20px' }}>เลขบัญชี: {accountNumber}</p>
+                {/* ชื่อธนาคารและชื่อบัญชีในหน้าต่าง Popup */}
+                <p style={{ fontWeight: 'bold', marginBottom: '5px' }}>{bankName}</p>
+                <p style={{ fontWeight: 500, marginBottom: accountNumber ? '5px' : '20px' }}>ชื่อบัญชี: {accountName}</p>
+                {accountNumber && (
+                  <p style={{ color: 'var(--text-light)', marginBottom: '20px' }}>เลขบัญชี: {accountNumber}</p>
+                )}
 
                 {/* ปุ่มบันทึกรูป QR Code */}
                 <a

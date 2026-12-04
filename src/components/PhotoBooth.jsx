@@ -113,10 +113,25 @@ const PhotoBooth = () => {
 
   // Audio state
   const [isRecording, setIsRecording] = useState(false);
+  const [recordingSeconds, setRecordingSeconds] = useState(0);
   const [audioBlob, setAudioBlob] = useState(null);
   const [audioPreviewUrl, setAudioPreviewUrl] = useState(null);
   const mediaRecorderRef = useRef(null);
   const audioChunksRef = useRef([]);
+
+  useEffect(() => {
+    if (!isRecording) return;
+    const id = setInterval(() => {
+      setRecordingSeconds((s) => s + 1);
+    }, 1000);
+    return () => clearInterval(id);
+  }, [isRecording]);
+
+  const formatRecTime = (secs) => {
+    const m = String(Math.floor(secs / 60)).padStart(2, '0');
+    const s = String(secs % 60).padStart(2, '0');
+    return `${m}:${s}`;
+  };
 
   // Social Share Helpers
   const handleCopyLink = () => {
@@ -573,6 +588,7 @@ const PhotoBooth = () => {
       };
 
       mediaRecorder.start();
+      setRecordingSeconds(0);
       setIsRecording(true);
     } catch (err) {
       console.error("Audio error:", err);
@@ -590,6 +606,7 @@ const PhotoBooth = () => {
   const resetAudio = () => {
     setAudioBlob(null);
     setAudioPreviewUrl(null);
+    setRecordingSeconds(0);
   };
 
   // Convert to MP3
@@ -1669,51 +1686,297 @@ const PhotoBooth = () => {
           </motion.div>
         )}
 
-        {/* STEP 4: AUDIO TAPE */}
+        {/* STEP 4: AUDIO TAPE (Classic Vintage Wedding Cassette) */}
         {step === 'audio' && (
           <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} style={{ textAlign: 'center' }}>
-            <h3 style={{ marginBottom: '24px', color: '#c46d82' }}>📼 เทปเสียงอวยพร</h3>
+            <div style={{ marginBottom: '18px' }}>
+              <span style={{ display: 'inline-block', padding: '4px 12px', borderRadius: '20px', backgroundColor: '#fbf4e8', border: '1px solid #d8be98', color: '#7a5948', fontSize: '0.7rem', fontWeight: '700', letterSpacing: '1.5px', marginBottom: '6px' }}>
+                ANALOG VOICE GUESTBOOK
+              </span>
+              <h3 style={{ margin: 0, color: '#5c4334', fontSize: '1.22rem' }}>เทปเสียงอวยพรคลาสสิก</h3>
+            </div>
 
-            {/* Cassette Tape UI */}
-            <div style={{ width: '100%', maxWidth: '300px', height: '180px', backgroundColor: '#d1d5db', borderRadius: '15px', position: 'relative', border: '2px solid #9ca3af', margin: '0 auto 24px', display: 'flex', alignItems: 'center', justifyContent: 'center', boxShadow: 'inset 0 0 10px rgba(0,0,0,0.1), 0 10px 20px rgba(0,0,0,0.1)' }}>
-              <div style={{ width: '85%', height: '65%', backgroundColor: '#fef3c7', borderRadius: '8px', position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center', border: '1px solid #fbbf24' }}>
-                <div style={{ position: 'absolute', top: '5px', width: '100%', textAlign: 'center', fontFamily: 'var(--font-cursive)', fontSize: '1.2rem', color: '#b45309' }}>Side A: {name}</div>
-                <div style={{ width: '70%', height: '40px', backgroundColor: '#374151', borderRadius: '20px', display: 'flex', justifyContent: 'space-between', padding: '0 15px', alignItems: 'center', marginTop: '10px' }}>
-                  <motion.div animate={{ rotate: isRecording ? 360 : 0 }} transition={{ repeat: Infinity, duration: 2, ease: "linear" }} style={{ width: '30px', height: '30px', backgroundColor: '#f3f4f6', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                    <div style={{ width: '12px', height: '12px', border: '2px solid #9ca3af', borderRadius: '50%' }}></div>
-                  </motion.div>
-                  <motion.div animate={{ rotate: isRecording ? 360 : 0 }} transition={{ repeat: Infinity, duration: 2, ease: "linear" }} style={{ width: '30px', height: '30px', backgroundColor: '#f3f4f6', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                    <div style={{ width: '12px', height: '12px', border: '2px solid #9ca3af', borderRadius: '50%' }}></div>
-                  </motion.div>
+            {/* Classic Vintage Cassette Shell */}
+            <div style={{
+              width: '100%',
+              maxWidth: '332px',
+              aspectRatio: '1.62 / 1',
+              background: 'linear-gradient(155deg, #433630 0%, #2a211d 52%, #1d1714 100%)',
+              borderRadius: '14px',
+              position: 'relative',
+              border: '2px solid #594941',
+              margin: '0 auto 18px',
+              padding: '14px 16px 34px',
+              boxSizing: 'border-box',
+              boxShadow: '0 14px 28px rgba(45, 31, 24, 0.28), inset 0 1px 1px rgba(255,255,255,0.16), inset 0 -3px 6px rgba(0,0,0,0.45)',
+              display: 'flex',
+              flexDirection: 'column',
+              justifyContent: 'space-between'
+            }}>
+              {/* 4 Corner Metallic Screws */}
+              {[
+                { top: '7px', left: '7px' },
+                { top: '7px', right: '7px' },
+                { bottom: '7px', left: '7px' },
+                { bottom: '7px', right: '7px' }
+              ].map((pos, i) => (
+                <div key={i} style={{
+                  position: 'absolute',
+                  ...pos,
+                  width: '9px',
+                  height: '9px',
+                  borderRadius: '50%',
+                  background: 'radial-gradient(circle at 35% 35%, #d6cbc2 0%, #7d7068 65%, #3a312c 100%)',
+                  boxShadow: 'inset 0 1px 1px rgba(0,0,0,0.55)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center'
+                }}>
+                  <div style={{ width: '5px', height: '1px', backgroundColor: 'rgba(30,22,18,0.65)', transform: i % 2 === 0 ? 'rotate(35deg)' : 'rotate(-25deg)' }} />
+                </div>
+              ))}
+
+              {/* Vintage Cream Paper Label */}
+              <div style={{
+                width: '100%',
+                flex: 1,
+                background: 'linear-gradient(180deg, #fdf8ef 0%, #f7ebd8 100%)',
+                borderRadius: '7px',
+                border: '1px solid #d6bfa0',
+                boxShadow: 'inset 0 0 0 2px rgba(197,165,122,0.22)',
+                position: 'relative',
+                overflow: 'hidden',
+                display: 'flex',
+                flexDirection: 'column',
+                justifyContent: 'space-between',
+                padding: '7px 11px 8px',
+                boxSizing: 'border-box'
+              }}>
+                {/* Top Label Metadata Row */}
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid rgba(122,89,72,0.28)', paddingBottom: '4px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
+                    <span style={{
+                      backgroundColor: '#5c4334',
+                      color: '#fbf4e8',
+                      fontSize: '0.6rem',
+                      fontWeight: '800',
+                      padding: '1px 5px',
+                      borderRadius: '3px',
+                      letterSpacing: '0.8px',
+                      fontFamily: 'Montserrat, sans-serif'
+                    }}>
+                      SIDE A
+                    </span>
+                    <span style={{ fontSize: '0.58rem', color: '#8e7054', fontWeight: '700', letterSpacing: '1px', fontFamily: 'Montserrat, sans-serif' }}>
+                      TAII &amp; TOEY
+                    </span>
+                  </div>
+                  <span style={{ fontSize: '0.56rem', color: '#8e7054', fontWeight: '600', letterSpacing: '0.8px', fontFamily: 'Montserrat, sans-serif' }}>
+                    C-90 • 19.12.2026
+                  </span>
+                </div>
+
+                {/* Handwritten Guest Name Line */}
+                <div style={{
+                  borderBottom: '1px dashed rgba(122,89,72,0.35)',
+                  padding: '3px 2px 2px',
+                  display: 'flex',
+                  alignItems: 'baseline',
+                  justifyContent: 'center',
+                  gap: '6px'
+                }}>
+                  <span style={{ fontSize: '0.62rem', color: '#9c7d63', fontStyle: 'italic' }}>From:</span>
+                  <span style={{
+                    fontFamily: 'var(--font-cursive)',
+                    fontSize: '1.08rem',
+                    color: '#5c4334',
+                    fontWeight: '600',
+                    maxWidth: '190px',
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                    whiteSpace: 'nowrap'
+                  }}>
+                    {name || 'Guest'}
+                  </span>
+                </div>
+
+                {/* Retro Wedding Palette Stripes + Smoked Tape Window */}
+                <div style={{ position: 'relative', marginTop: '5px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                  {/* 3 Classic Wedding Color Stripes behind the window */}
+                  <div style={{ position: 'absolute', left: '-12px', right: '-12px', top: '50%', transform: 'translateY(-50%)', display: 'flex', flexDirection: 'column', gap: '2px' }}>
+                    <div style={{ height: '5px', backgroundColor: '#c46d82', opacity: 0.85 }} />
+                    <div style={{ height: '5px', backgroundColor: '#c5a57a', opacity: 0.9 }} />
+                    <div style={{ height: '5px', backgroundColor: '#7a5948', opacity: 0.85 }} />
+                  </div>
+
+                  {/* Smoked Glass Tape Window */}
+                  <div style={{
+                    position: 'relative',
+                    zIndex: 2,
+                    width: '78%',
+                    height: '46px',
+                    background: 'linear-gradient(180deg, #1b1614 0%, #2a221f 50%, #171210 100%)',
+                    borderRadius: '23px',
+                    border: '2px solid #4c3d36',
+                    boxShadow: 'inset 0 3px 8px rgba(0,0,0,0.75), 0 1px 0 rgba(255,255,255,0.45)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    padding: '0 10px',
+                    boxSizing: 'border-box',
+                    overflow: 'hidden'
+                  }}>
+                    {/* Left Reel (with dark magnetic tape ring) */}
+                    <div style={{ width: '36px', height: '36px', borderRadius: '50%', backgroundColor: '#36261f', display: 'flex', alignItems: 'center', justifyContent: 'center', boxShadow: '0 0 0 4px rgba(58,38,30,0.85)' }}>
+                      <motion.div
+                        animate={{ rotate: isRecording ? -360 : 0 }}
+                        transition={{ repeat: Infinity, duration: 2.2, ease: 'linear' }}
+                        style={{
+                          width: '26px',
+                          height: '26px',
+                          borderRadius: '50%',
+                          backgroundColor: '#f5ede0',
+                          border: '2px solid #b8a794',
+                          position: 'relative',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center'
+                        }}
+                      >
+                        {[0, 60, 120].map((deg) => (
+                          <div key={deg} style={{ position: 'absolute', width: '100%', height: '2px', backgroundColor: '#7a5948', transform: `rotate(${deg}deg)` }} />
+                        ))}
+                        <div style={{ width: '11px', height: '11px', borderRadius: '50%', backgroundColor: '#251d1a', border: '1.5px solid #d6c5b3', position: 'relative', zIndex: 2 }} />
+                      </motion.div>
+                    </div>
+
+                    {/* Center Tape Window Gauge */}
+                    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '3px', opacity: 0.72 }}>
+                      <div style={{ display: 'flex', gap: '5px', alignItems: 'flex-end' }}>
+                        {[4, 7, 10, 7, 4].map((h, idx) => (
+                          <div key={idx} style={{ width: '1.5px', height: `${h}px`, backgroundColor: '#d8be98' }} />
+                        ))}
+                      </div>
+                      <span style={{ fontSize: '0.46rem', color: '#d8be98', letterSpacing: '1.2px', fontFamily: 'Montserrat, sans-serif' }}>
+                        STEREO
+                      </span>
+                    </div>
+
+                    {/* Right Reel */}
+                    <div style={{ width: '36px', height: '36px', borderRadius: '50%', backgroundColor: '#36261f', display: 'flex', alignItems: 'center', justifyContent: 'center', boxShadow: '0 0 0 2px rgba(58,38,30,0.7)' }}>
+                      <motion.div
+                        animate={{ rotate: isRecording ? -360 : 0 }}
+                        transition={{ repeat: Infinity, duration: 2.2, ease: 'linear' }}
+                        style={{
+                          width: '26px',
+                          height: '26px',
+                          borderRadius: '50%',
+                          backgroundColor: '#f5ede0',
+                          border: '2px solid #b8a794',
+                          position: 'relative',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center'
+                        }}
+                      >
+                        {[0, 60, 120].map((deg) => (
+                          <div key={deg} style={{ position: 'absolute', width: '100%', height: '2px', backgroundColor: '#7a5948', transform: `rotate(${deg}deg)` }} />
+                        ))}
+                        <div style={{ width: '11px', height: '11px', borderRadius: '50%', backgroundColor: '#251d1a', border: '1.5px solid #d6c5b3', position: 'relative', zIndex: 2 }} />
+                      </motion.div>
+                    </div>
+                  </div>
                 </div>
               </div>
+
+              {/* Authentic Trapezoidal Bottom Bridge (Capstan & Guide Holes) */}
+              <div style={{
+                position: 'absolute',
+                bottom: '0',
+                left: '50%',
+                transform: 'translateX(-50%)',
+                width: '68%',
+                height: '24px',
+                background: 'linear-gradient(180deg, #352b26 0%, #241c19 100%)',
+                borderTop: '1.5px solid #594941',
+                borderLeft: '1.5px solid #4c3d36',
+                borderRight: '1.5px solid #4c3d36',
+                borderRadius: '8px 8px 0 0',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-around',
+                padding: '0 16px',
+                boxSizing: 'border-box'
+              }}>
+                <div style={{ width: '8px', height: '8px', borderRadius: '50%', backgroundColor: '#120d0b', border: '1px solid #4c3d36' }} />
+                <div style={{ width: '6px', height: '6px', borderRadius: '2px', backgroundColor: '#120d0b', border: '1px solid #4c3d36' }} />
+                <div style={{ width: '7px', height: '7px', borderRadius: '50%', background: 'radial-gradient(circle at 35% 35%, #bcae9f 0%, #5e5148 100%)' }} />
+                <div style={{ width: '6px', height: '6px', borderRadius: '2px', backgroundColor: '#120d0b', border: '1px solid #4c3d36' }} />
+                <div style={{ width: '8px', height: '8px', borderRadius: '50%', backgroundColor: '#120d0b', border: '1px solid #4c3d36' }} />
+              </div>
+            </div>
+
+            {/* Classic Analog Deck Status / Timer Bar */}
+            <div style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '8px',
+              padding: '5px 14px',
+              borderRadius: '20px',
+              backgroundColor: isRecording ? '#fff1f2' : '#fbf4e8',
+              border: isRecording ? '1px solid #fda4af' : '1px solid #e5d2b5',
+              marginBottom: '18px',
+              fontFamily: 'Montserrat, monospace',
+              fontSize: '0.76rem',
+              fontWeight: '700',
+              color: isRecording ? '#be123c' : '#7a5948',
+              letterSpacing: '0.8px'
+            }}>
+              <motion.span
+                animate={isRecording ? { opacity: [1, 0.2, 1] } : { opacity: 1 }}
+                transition={isRecording ? { repeat: Infinity, duration: 0.9 } : {}}
+                style={{
+                  width: '8px',
+                  height: '8px',
+                  borderRadius: '50%',
+                  backgroundColor: isRecording ? '#e11d48' : (audioPreviewUrl ? '#16a34a' : '#c5a57a'),
+                  display: 'inline-block'
+                }}
+              />
+              <span>
+                {isRecording
+                  ? `REC  ${formatRecTime(recordingSeconds)}`
+                  : audioPreviewUrl
+                    ? `RECORDED  ${formatRecTime(recordingSeconds)}`
+                    : 'READY TO RECORD'}
+              </span>
             </div>
 
             {/* Audio Controls */}
             {!audioPreviewUrl && (
-              <div style={{ display: 'flex', justifyContent: 'center', gap: '20px' }}>
+              <div style={{ display: 'flex', justifyContent: 'center', gap: '16px' }}>
                 {!isRecording ? (
-                  <button onClick={startRecording} style={{ display: 'flex', alignItems: 'center', gap: '10px', padding: '15px 30px', backgroundColor: '#c46d82', color: '#fff', border: 'none', borderRadius: '30px', fontSize: '1.1rem', cursor: 'pointer', boxShadow: '0 4px 10px rgba(196,109,130,0.3)' }}>
-                    <div style={{ width: '12px', height: '12px', backgroundColor: '#fff', borderRadius: '50%' }}></div> กดเพื่อบันทึกเสียง
+                  <button onClick={startRecording} style={{ display: 'flex', alignItems: 'center', gap: '10px', padding: '14px 28px', background: 'linear-gradient(135deg, #c46d82 0%, #9e4b60 100%)', color: '#fff', border: 'none', borderRadius: '30px', fontSize: '1rem', fontWeight: '600', cursor: 'pointer', boxShadow: '0 6px 16px rgba(196,109,130,0.32)' }}>
+                    <div style={{ width: '11px', height: '11px', backgroundColor: '#fff', borderRadius: '50%' }}></div> กดเพื่อบันทึกเสียง
                   </button>
                 ) : (
-                  <motion.button animate={{ scale: [1, 1.05, 1] }} transition={{ repeat: Infinity, duration: 1 }} onClick={stopRecording} style={{ display: 'flex', alignItems: 'center', gap: '10px', padding: '15px 30px', backgroundColor: '#333', color: '#fff', border: 'none', borderRadius: '30px', fontSize: '1.1rem', cursor: 'pointer' }}>
-                    <Square size={16} fill="#fff" /> หยุดบันทึก
+                  <motion.button animate={{ scale: [1, 1.04, 1] }} transition={{ repeat: Infinity, duration: 1 }} onClick={stopRecording} style={{ display: 'flex', alignItems: 'center', gap: '10px', padding: '14px 28px', backgroundColor: '#2a211d', color: '#fbf4e8', border: '1.5px solid #c5a57a', borderRadius: '30px', fontSize: '1rem', fontWeight: '600', cursor: 'pointer', boxShadow: '0 6px 16px rgba(42,33,29,0.28)' }}>
+                    <Square size={15} fill="#e11d48" color="#e11d48" /> หยุดบันทึก
                   </motion.button>
                 )}
               </div>
             )}
 
             {audioPreviewUrl && (
-              <div style={{ marginTop: '20px' }}>
-                <audio src={audioPreviewUrl} controls style={{ width: '100%', marginBottom: '15px' }}></audio>
-                <button onClick={resetAudio} style={{ padding: '10px 20px', backgroundColor: '#f0f0f0', border: 'none', borderRadius: '8px', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
-                  <RefreshCw size={16} /> อัดใหม่
+              <div style={{ marginTop: '8px', padding: '12px', borderRadius: '14px', backgroundColor: '#fbf4e8', border: '1px solid #e5d2b5' }}>
+                <audio src={audioPreviewUrl} controls style={{ width: '100%', marginBottom: '10px', height: '36px' }}></audio>
+                <button onClick={resetAudio} style={{ padding: '8px 18px', backgroundColor: '#fff', color: '#7a5948', border: '1px solid #d8be98', borderRadius: '20px', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '0.84rem', fontWeight: '600' }}>
+                  <RefreshCw size={14} /> อัดเสียงใหม่
                 </button>
               </div>
             )}
 
-            <button onClick={() => setStep('select')} style={{ width: '100%', padding: '15px', background: 'linear-gradient(135deg, #e8a8b8 0%, #c46d82 100%)', color: '#fff', border: 'none', borderRadius: '12px', marginTop: '24px', cursor: 'pointer', fontWeight: '600' }}>
+            <button onClick={() => setStep('select')} style={{ width: '100%', padding: '14px', background: 'linear-gradient(135deg, #e8a8b8 0%, #c46d82 100%)', color: '#fff', border: 'none', borderRadius: '12px', marginTop: '20px', cursor: 'pointer', fontWeight: '600', fontSize: '0.98rem', boxShadow: '0 4px 14px rgba(196,109,130,0.25)' }}>
               เสร็จสิ้นการอัดเสียง
             </button>
           </motion.div>
