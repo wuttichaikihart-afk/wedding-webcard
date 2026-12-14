@@ -69,10 +69,10 @@ const LocationMap = () => {
               dangerouslySetInnerHTML={{ __html: location?.venueAddress || 'อำเภออรัญประเทศ<br/>จังหวัดสระแก้ว' }}
             />
             
-            {/* กลุ่มปุ่มเปิดแผนที่ Google Maps (Universal Link รองรับทุกอุปกรณ์ทั้ง iOS และ Android) */}
+            {/* กลุ่มปุ่มเปิดแผนที่ Google Maps (Universal Link ล็อคจุดผ่านปากซอยถนนหลัก รองรับทั้ง iOS และ Android) */}
             <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', width: '100%', maxWidth: '300px' }}>
               <a 
-                href={location?.mapLink1 || "https://www.google.com/maps/search/?api=1&query=13.709788,102.437400"}  // ลิงก์งานเช้า
+                href={location?.mapLink1 || "https://www.google.com/maps/dir/?api=1&destination=13.7096973,102.4374017&waypoints=13.717218,102.452692&travelmode=driving"}  // ลิงก์งานเช้า (ล็อคเข้าทางปากซอยหลัก)
                 target="_blank" 
                 rel="noopener noreferrer"
                 className="btn btn-secondary"
@@ -81,7 +81,7 @@ const LocationMap = () => {
                 {location?.mapLabel1 || "เปิดนำทางสถานที่จัดงาน"}
               </a>
               <a 
-                href={location?.mapLink2 || "https://www.google.com/maps/search/?api=1&query=13.712136,102.437488"}  // ลิงก์ฉลองมงคลสมรส
+                href={location?.mapLink2 || "https://www.google.com/maps/dir/?api=1&destination=13.712136,102.437488&waypoints=13.717218,102.452692&travelmode=driving"}  // ลิงก์ฉลองมงคลสมรส (ล็อคเข้าทางปากซอยหลัก)
                 target="_blank" 
                 rel="noopener noreferrer"
                 className="btn btn-secondary"
@@ -89,6 +89,9 @@ const LocationMap = () => {
               >
                 {location?.mapLabel2 || "ฉลองมงคลสมรส"}
               </a>
+              <p style={{ fontSize: '0.76rem', color: 'var(--text-light)', margin: '4px 0 0 0', lineHeight: '1.4' }}>
+                *ระบบล็อคเส้นทางให้วิ่งเข้าทางถนนหลักอัตโนมัติ
+              </p>
             </div>
           </motion.div>
 

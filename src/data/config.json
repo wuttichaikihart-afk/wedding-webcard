@@ -89,9 +89,9 @@
     "subtitle": "สถานที่จัดงาน",
     "venueName": "อรัญประเทศ",
     "venueAddress": "อำเภออรัญประเทศ<br/>จังหวัดสระแก้ว",
-    "mapLink1": "https://www.google.com/maps/search/?api=1&query=13.709788,102.437400",
+    "mapLink1": "https://www.google.com/maps/dir/?api=1&destination=13.7096973,102.4374017&waypoints=13.717218,102.452692&travelmode=driving",
     "mapLabel1": "เปิดนำทางสถานที่จัดงาน",
-    "mapLink2": "https://www.google.com/maps/search/?api=1&query=13.712136,102.437488",
+    "mapLink2": "https://www.google.com/maps/dir/?api=1&destination=13.712136,102.437488&waypoints=13.717218,102.452692&travelmode=driving",
     "mapLabel2": "ฉลองมงคลสมรส"
   },
   "countdown": {
