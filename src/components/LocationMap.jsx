@@ -156,30 +156,50 @@ const LocationMap = () => {
             <div style={{ display: 'flex', flexDirection: 'column', gap: '15px' }}>
               {/* ที่พักที่ 1 */}
               <a href="https://www.google.com/maps/search/?api=1&query=13.723760,102.456628" target="_blank" rel="noopener noreferrer" 
-                 style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '15px', border: '1px solid var(--border-color)', borderRadius: '12px', textDecoration: 'none', color: 'var(--text-color)' }}>
+                 style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', padding: '14px 15px', border: '1px solid var(--border-color)', borderRadius: '12px', textDecoration: 'none', color: 'var(--text-color)' }}>
                 <span style={{ fontWeight: 500 }}>1. เหมือนฝัน รีสอร์ท</span>
-                <MapPin size={18} color="var(--primary)" />
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
+                  <span style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--primary-dark)', backgroundColor: '#fff5f7', border: '1px solid #f0c4cf', padding: '3px 9px', borderRadius: '14px', whiteSpace: 'nowrap' }}>
+                    ~5.7 กม.
+                  </span>
+                  <MapPin size={18} color="var(--primary)" />
+                </div>
               </a>
               
               {/* ที่พักที่ 2 */}
               <a href="https://www.google.com/maps/search/?api=1&query=13.719301,102.461365" target="_blank" rel="noopener noreferrer" 
-                 style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '15px', border: '1px solid var(--border-color)', borderRadius: '12px', textDecoration: 'none', color: 'var(--text-color)' }}>
+                 style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', padding: '14px 15px', border: '1px solid var(--border-color)', borderRadius: '12px', textDecoration: 'none', color: 'var(--text-color)' }}>
                 <span style={{ fontWeight: 500 }}>2. บ้านเรา รีสอร์ท</span>
-                <MapPin size={18} color="var(--primary)" />
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
+                  <span style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--primary-dark)', backgroundColor: '#fff5f7', border: '1px solid #f0c4cf', padding: '3px 9px', borderRadius: '14px', whiteSpace: 'nowrap' }}>
+                    ~6.6 กม.
+                  </span>
+                  <MapPin size={18} color="var(--primary)" />
+                </div>
               </a>
 
               {/* ที่พักที่ 3 */}
               <a href="https://maps.app.goo.gl/FH6Ga9Gi87ZJkgso8" target="_blank" rel="noopener noreferrer" 
-                 style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '15px', border: '1px solid var(--border-color)', borderRadius: '12px', textDecoration: 'none', color: 'var(--text-color)' }}>
+                 style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', padding: '14px 15px', border: '1px solid var(--border-color)', borderRadius: '12px', textDecoration: 'none', color: 'var(--text-color)' }}>
                 <span style={{ fontWeight: 500 }}>3. มูนสมาย</span>
-                <MapPin size={18} color="var(--primary)" />
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
+                  <span style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--primary-dark)', backgroundColor: '#fff5f7', border: '1px solid #f0c4cf', padding: '3px 9px', borderRadius: '14px', whiteSpace: 'nowrap' }}>
+                    ~13.3 กม.
+                  </span>
+                  <MapPin size={18} color="var(--primary)" />
+                </div>
               </a>
 
               {/* ที่พักที่ 4 */}
               <a href="https://www.google.com/maps/search/?api=1&query=13.707319,102.484331" target="_blank" rel="noopener noreferrer" 
-                 style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '15px', border: '1px solid var(--border-color)', borderRadius: '12px', textDecoration: 'none', color: 'var(--text-color)' }}>
+                 style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', padding: '14px 15px', border: '1px solid var(--border-color)', borderRadius: '12px', textDecoration: 'none', color: 'var(--text-color)' }}>
                 <span style={{ fontWeight: 500 }}>4. อัญชันรีสอร์ท</span>
-                <MapPin size={18} color="var(--primary)" />
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
+                  <span style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--primary-dark)', backgroundColor: '#fff5f7', border: '1px solid #f0c4cf', padding: '3px 9px', borderRadius: '14px', whiteSpace: 'nowrap' }}>
+                    ~9.4 กม.
+                  </span>
+                  <MapPin size={18} color="var(--primary)" />
+                </div>
               </a>
 
               {/* เพิ่มที่พักใหม่ได้ที่นี่ โดยคัดลอก <a>...</a> ด้านบน */}
