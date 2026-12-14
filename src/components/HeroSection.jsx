@@ -9,11 +9,18 @@
 
 import React from 'react';
 import { motion } from 'framer-motion';
+import { MapPin } from 'lucide-react';
 import config from '../data/config.json'; // ดึงข้อมูลจากระบบหลังบ้าน
 import heroBg from '../assets/main_cover.JPG'; // ใช้ static import เพื่อป้องกันบั๊กโหลดภาพไม่ได้
 
 const HeroSection = () => {
-  const { hero } = config;
+  const { hero, location } = config;
+
+  // ตั้งแต่วันที่ 17 ธันวาคม 2569 (00:00 น. เวลาไทย) เป็นต้นไป เปลี่ยนปุ่ม RSVP NOW เป็นปุ่มนำทางอัตโนมัติ
+  const navSwitchDate = new Date('2026-12-17T00:00:00+07:00');
+  const urlParams = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
+  const isNavMode = new Date().getTime() >= navSwitchDate.getTime() || urlParams?.get('nav') === 'true';
+  const navMapUrl = location?.mapLink1 || 'https://www.google.com/maps/dir/?api=1&destination=13.7096973,102.4374017&waypoints=13.717218,102.452692&travelmode=driving';
 
   return (
     <section
@@ -162,23 +169,46 @@ const HeroSection = () => {
           </div>
 
           {/* ==========================================
-              ปุ่ม RSVP NOW
-              href="#rsvp" หมายถึงเลื่อนไปที่ส่วน RSVP อัตโนมัติ
+              ปุ่มหน้าปก: ก่อน 17/12/2569 แสดง RSVP NOW
+              ตั้งแต่วันที่ 17/12/2569 เปลี่ยนเป็นปุ่มนำทาง (ล็อคทางหลัก) อัตโนมัติ
           ========================================== */}
-          <button 
-            onClick={() => document.getElementById('rsvp')?.scrollIntoView({ behavior: 'smooth' })} 
-            className="btn btn-primary glow-btn-pulse" 
-            style={{
-              padding: '16px 45px',
-              fontSize: '1.2rem',
-              letterSpacing: '2px',
-              fontWeight: '500',
-              border: 'none',
-              cursor: 'pointer'
-            }}
-          >
-            RSVP NOW
-          </button>
+          {isNavMode ? (
+            <a
+              href={navMapUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="btn btn-primary glow-btn-pulse"
+              style={{
+                padding: '16px 38px',
+                fontSize: '1.15rem',
+                letterSpacing: '1px',
+                fontWeight: '500',
+                border: 'none',
+                cursor: 'pointer',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '8px',
+                textDecoration: 'none'
+              }}
+            >
+              <MapPin size={20} /> นำทางไปงาน
+            </a>
+          ) : (
+            <button 
+              onClick={() => document.getElementById('rsvp')?.scrollIntoView({ behavior: 'smooth' })} 
+              className="btn btn-primary glow-btn-pulse" 
+              style={{
+                padding: '16px 45px',
+                fontSize: '1.2rem',
+                letterSpacing: '2px',
+                fontWeight: '500',
+                border: 'none',
+                cursor: 'pointer'
+              }}
+            >
+              RSVP NOW
+            </button>
+          )}
         </motion.div>
       </div>
 
