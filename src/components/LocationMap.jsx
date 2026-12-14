@@ -92,6 +92,47 @@ const LocationMap = () => {
               <p style={{ fontSize: '0.76rem', color: 'var(--text-light)', margin: '4px 0 0 0', lineHeight: '1.4' }}>
                 *ระบบล็อคเส้นทางให้วิ่งเข้าทางถนนหลักอัตโนมัติ
               </p>
+
+              {/* กล่องคำแนะนำจุดกลับรถใกล้กว่าบนถนน สก.2089 */}
+              <div style={{
+                marginTop: '6px',
+                padding: '12px 14px',
+                borderRadius: '12px',
+                backgroundColor: '#fff8fa',
+                border: '1px solid #f0c4cf',
+                textAlign: 'left',
+                fontSize: '0.78rem',
+                color: '#5c4334',
+                lineHeight: '1.5'
+              }}>
+                <div style={{ fontWeight: '600', color: 'var(--primary-dark)', marginBottom: '4px' }}>
+                  💡 คำแนะนำเส้นทาง (เส้น สก.2089)
+                </div>
+                <div>
+                  หากมาจาก ถ.สุวรรณศร มีจุดกลับรถใกล้กว่าไม่ต้องขับเลยไปไกล (พอกลับรถแล้ว Google Maps จะปรับเส้นทางเข้าซอยให้เองอัตโนมัติ)
+                </div>
+                <a
+                  href="https://www.google.com/maps/search/?api=1&query=13.707042,102.451798"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '4px',
+                    marginTop: '8px',
+                    padding: '5px 12px',
+                    borderRadius: '16px',
+                    backgroundColor: '#ffffff',
+                    border: '1px solid var(--primary)',
+                    color: 'var(--primary-dark)',
+                    fontSize: '0.76rem',
+                    fontWeight: '600',
+                    textDecoration: 'none'
+                  }}
+                >
+                  <MapPin size={13} /> ดูพิกัดจุดกลับรถ
+                </a>
+              </div>
             </div>
           </motion.div>
 
